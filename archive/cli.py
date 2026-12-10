@@ -1,0 +1,261 @@
+"""Command line interface
+
+See `archive` for the command syntax.
+
+Examples
+--------
+
+    archive status -s NV -y 2024 -k weather
+
+prints the number of required and missing files of each state, kind and
+year, e.g.,
+
+    state    kind  year  required  missing
+       NV weather  2024        17       17
+
+and with `--missing` lists the missing files.
+
+    archive update -i ERCOT -y 2025
+
+builds the missing 2025 weather files of TX and pushes them to the branch
+`archive-update` through the GitHub API.
+"""
+
+import os
+import sys
+import argparse
+import logging
+import warnings
+
+_logger = logging.getLogger(__file__)
+
+def _common() -> argparse.ArgumentParser:
+    """@private Options accepted both before and after the command"""
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-d","--debug",action="store_true",default=argparse.SUPPRESS,
+        help="enable debug logging and traceback on exceptions")
+    common.add_argument("-w","--warning",action="store_true",default=argparse.SUPPRESS,
+        help="enable warning messages from python")
+    return common
+
+def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|None=None):
+    """@private Options that select interconnection, states, years and kinds"""
+    parser.add_argument("-i","--interconnection",metavar="IC",help="WECC, EAST (EASTERN), or ERCOT (TEXAS)")
+    parser.add_argument("-s","--state",action="append",type=str.upper,dest="states",metavar="ST",
+        help="state abbreviation (repeat for several)")
+    if years:
+        parser.add_argument("-y","--year",action="append",type=int,dest="years",metavar="YEAR",
+            help="data year (repeat for several; default 2018 to last year)")
+    parser.add_argument("-k","--kind",action="append",choices=["weather","loads"],dest="kinds",metavar="KIND",
+        help=f"data kind (repeat for several; default {', '.join(kinds or ['weather','loads'])})")
+
+def _branch(parser:argparse.ArgumentParser,default:str):
+    """@private Branch option"""
+    parser.add_argument("-b","--branch",default=default,help=f"branch (default {default})")
+
+def _build(parser:argparse.ArgumentParser,kind:str):
+    """@private Arguments of the weather and loads commands"""
+    parser.add_argument("state",type=str.upper,help="state abbreviation, e.g., NY")
+    parser.add_argument("year",type=int,help="data year, e.g., 2024")
+    parser.add_argument("-r","--refresh",action="store_true",
+        help="rebuild and rewrite files that already exist")
+    parser.add_argument("-q","--quiet",action="store_true",
+        help="do not report progress per county")
+    parser.add_argument("-f","--folder",
+        help=f"local {kind} folder (default archive/{kind}/ of the working copy)")
+
+def parser() -> argparse.ArgumentParser:
+    """Get the command line parser
+
+    Returns
+    -------
+
+      - `argparse.ArgumentParser`: the parser of `main()`
+    """
+    # pylint: disable=import-outside-toplevel
+    from archive.remote import DEFAULT_BRANCH
+    common = _common()
+    main_parser = argparse.ArgumentParser(prog="archive",parents=[common],
+        description="Create, maintain, and update the Eudoxys US load and weather archive",
+        epilog="See https://www.eudoxys.com/archive for full documentation.")
+    main_parser.add_argument("--version",action="version",
+        version=f"%(prog)s {sys.modules[__package__].__version__}")
+    commands = main_parser.add_subparsers(dest="command",required=True,metavar="COMMAND")
+
+    sub = commands.add_parser("states",parents=[common],help="list the states in the archive",
+        description="List the states (and their counties) of an interconnection")
+    sub.add_argument("-i","--interconnection",metavar="IC",help="WECC, EAST (EASTERN), or ERCOT (TEXAS)")
+    sub.add_argument("-c","--counties",action="store_true",help="list counties as well")
+    sub.add_argument("--write",metavar="FILE",help="write the county index CSV to FILE")
+
+    sub = commands.add_parser("status",parents=[common],help="compare the archive with the required files",
+        description="Count (or list) the required files missing from the archive")
+    _selection(sub)
+    _branch(sub,"main")
+    sub.add_argument("-m","--missing",action="store_true",help="list the missing files")
+
+    for kind in ["weather","loads"]:
+        sub = commands.add_parser(kind,parents=[common],help=f"build county {kind.rstrip('s')} files of a state locally",
+            description=f"Add or refresh the county {kind.rstrip('s')} files of a state and year in a local folder")
+        _build(sub,kind)
+
+    sub = commands.add_parser("clusters",parents=[common],help="compute the estimator clusters of an interconnection",
+        description="Cluster the counties of an interconnection and update archive/clusters.csv")
+    sub.add_argument("interconnection",help="EAST or ERCOT (WECC clusters come from eudoxys/wecc)")
+    sub.add_argument("-K","--clusters",type=int,default=6,help="number of clusters (default 6)")
+    sub.add_argument("-r","--refresh",action="store_true",help="rebuild the loads data of the counties")
+    sub.add_argument("--output",help="clusters file to update (default archive/clusters.csv)")
+
+    sub = commands.add_parser("push",parents=[common],help="upload local files to the archive",
+        description="Upload local data files through the GitHub API (one commit per kind and state; never deletes)")
+    sub.add_argument("paths",nargs="*",help="files or folders (default every file in the folder)")
+    sub.add_argument("-f","--folder",help="local data folder holding weather/ and loads/ (default archive/)")
+    _branch(sub,DEFAULT_BRANCH)
+    sub.add_argument("-m","--message",help="commit message (default 'Update KIND ST')")
+    sub.add_argument("-n","--dry-run",action="store_true",help="list what would be uploaded")
+
+    sub = commands.add_parser("import",parents=[common],help="copy files from eudoxys/wecc",
+        description="Copy the archived files of eudoxys/wecc into the archive through the GitHub API")
+    _selection(sub,years=False)
+    _branch(sub,DEFAULT_BRANCH)
+    sub.add_argument("--no-package-files",action="store_true",help="skip the package-wide loads files")
+    sub.add_argument("-n","--dry-run",action="store_true",help="count what would be copied")
+
+    sub = commands.add_parser("update",parents=[common],help="build and upload missing files",
+        description="For each selected state: find missing files, build them, and upload them")
+    _selection(sub,kinds=["weather"])
+    _branch(sub,DEFAULT_BRANCH)
+    sub.add_argument("-r","--refresh",action="store_true",help="rebuild and upload every selected file")
+    sub.add_argument("-f","--folder",help="local work folder (default a temporary folder)")
+    sub.add_argument("-n","--dry-run",action="store_true",help="report what is missing only")
+
+    sub = commands.add_parser("get",parents=[common],help="download one archived file",
+        description="Download one archived file through the GitHub API")
+    sub.add_argument("path",help="PACKAGE/PATH, e.g., weather/NV/Clark/W_2020.csv.gz")
+    _branch(sub,"main")
+    sub.add_argument("-o","--output",help="output file (default the file name)")
+
+    return main_parser
+
+def main(argv:list[str]|None=None) -> int:
+    """Command line entry point
+
+    Arguments
+    ---------
+
+      - `argv`: command line arguments (default `sys.argv[1:]`)
+
+    Returns
+    -------
+
+      - `int`: exit code (0 on success, 1 on failure, including any county
+        that failed to build)
+    """
+    args = parser().parse_args(argv)
+    debug = getattr(args,"debug",False)
+
+    logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING,format="%(message)s")
+    if not getattr(args,"warning",False):
+        warnings.simplefilter("ignore")
+
+    try:
+        return _run(args,debug)
+    except Exception as err: # pylint: disable=broad-exception-caught
+        if debug:
+            raise
+        print(f"ERROR [archive]: {err}",file=sys.stderr)
+        return 1
+
+def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-return-statements,too-many-branches
+    """@private Run a parsed command"""
+    # pylint: disable=import-outside-toplevel
+    import pandas as pd
+    from archive import regions, remote
+
+    match args.command:
+
+        case "states":
+            data = regions.index()
+            if args.interconnection:
+                states = regions.states(args.interconnection)
+                data = data[data.ST.isin(states)]
+            if args.write:
+                data.to_csv(args.write,index=False)
+                return 0
+            if args.counties:
+                print(data.to_string(index=False))
+            else:
+                print(" ".join(sorted(set(data.ST))))
+            return 0
+
+        case "status":
+            data = remote.status(args.interconnection,args.states,args.years,args.kinds,args.branch)
+            if args.missing:
+                for path in data.path[~data.exists]:
+                    print(path)
+                return 0
+            summary = data.groupby(["state","kind","year"]).exists.agg(["size","sum"])
+            summary = pd.DataFrame({"required":summary["size"],"missing":summary["size"]-summary["sum"]})
+            print(summary.reset_index().to_string(index=False))
+            return 0
+
+        case "weather" | "loads":
+            if args.command == "weather":
+                from archive import weather as module
+            else:
+                from archive import loads as module
+            if not args.quiet and not debug:
+                logging.getLogger(module.__file__).setLevel(logging.INFO)
+            summary = module.update(args.state,args.year,refresh=args.refresh,folder=args.folder)
+            counts = summary.status.value_counts()
+            print(f"{args.state} {args.year}: "
+                + ", ".join(f"{counts[x]} {x}" for x in module.STATUS if x in counts))
+            failed = summary[summary.status=="failed"]
+            for county,row in failed.iterrows():
+                print(f"ERROR [archive]: {args.state} {county} {args.year}: {row.message}",file=sys.stderr)
+            return 1 if len(failed) else 0
+
+        case "clusters":
+            from archive import clusters
+            name = regions.interconnection_name(args.interconnection)
+            if name == "WECC":
+                raise ValueError("WECC clusters come from eudoxys/wecc; use EAST or ERCOT")
+            output = args.output or os.path.join(os.path.dirname(__file__),"clusters.csv")
+            data = clusters.clusters(name,args.clusters,args.refresh)
+            clusters.merge(data,output)
+            print(data.medoid.value_counts().to_string())
+            return 0
+
+        case "push":
+            data = remote.push(args.folder,args.paths,args.branch,args.message,dry_run=args.dry_run)
+            print(data.to_string(index=False) if len(data) else "no files to push")
+            return 0
+
+        case "import":
+            data = remote.copy(args.interconnection,args.states,args.kinds,args.branch,
+                package_files=not args.no_package_files,dry_run=args.dry_run)
+            print(data.to_string(index=False) if len(data) else "no files to import")
+            return 0
+
+        case "update":
+            data = remote.update(args.interconnection,args.states,args.years,args.kinds,
+                args.branch,args.refresh,folder=args.folder,dry_run=args.dry_run)
+            print(data.to_string(index=False))
+            return 1 if data.failed.sum() else 0
+
+        case "get":
+            from archive.github import Repo
+            path = args.path.strip("/")
+            if not path.startswith(remote.ROOT+"/"):
+                path = f"{remote.ROOT}/{path}"
+            data = Repo().get(path,args.branch)
+            if data is None:
+                raise FileNotFoundError(f"{path} is not in the archive ({args.branch})")
+            with open(args.output or os.path.basename(path),"wb") as fh:
+                fh.write(data)
+            return 0
+
+    raise ValueError(f"command {args.command} not implemented") # pragma: no cover
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,58 @@
+name: Data validation
+
+# Checks the contract of every archived data file a pull request adds or
+# changes, and that it deletes none (DESIGN.md decisions 4, 8 and 16). The
+# files are read through the GitHub API at the pull request head; the data
+# are never checked out.
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "archive/weather/**"
+      - "archive/loads/**"
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number"
+        required: true
+
+concurrency:
+  group: validate-data-${{ github.ref }}-${{ inputs.pr }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  validate-data:
+    runs-on: ubuntu-24.04 # ubuntu-latest (26.04) has no python 3.12 builds yet
+    timeout-minutes: 60
+
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /*
+          !/archive/weather/
+          !/archive/loads/
+
+    - name: Setup python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12" # must satisfy requires-python
+        cache: pip
+        cache-dependency-path: requirements.txt
+
+    - name: Install packages
+      run: |
+        pip install --upgrade pip
+        pip install .
+
+    - name: Check changed data files
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.pull_request.number || inputs.pr }}
+      run: |
+        python3 -m archive._validate.validate_files --repo "$GITHUB_REPOSITORY" --pr "$PR"

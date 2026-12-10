@@ -1,0 +1,438 @@
+"""Archive status, upload, import and update
+
+Compares the files in the archive repository with the files each county
+requires, uploads files built locally, copies files from `eudoxys/wecc`,
+and runs the whole update (status, build, upload) state by state. Every
+GitHub access goes through `archive.github.Repo` (the REST API), and
+uploads never delete files (`DESIGN.md` decisions 6 and 8).
+
+Examples
+--------
+
+Which 2024 weather files are missing in Nevada (no token needed):
+
+    from archive import remote
+    data = remote.status(states=["NV"],years=[2024],kinds=["weather"])
+    print(data[~data.exists])
+
+Upload the files built locally with `archive weather NV 2025`:
+
+    remote.push(branch="archive-update")
+
+Add the missing 2025 weather files of the ERCOT states and upload them:
+
+    remote.update(interconnection="ERCOT",years=[2025],kinds=["weather"])
+
+Caveats
+-------
+
+  - `status()` lists each state folder with one recursive git trees call
+    per package and state, plus a few calls to find the folder, so a full
+    US status costs a few hundred API requests (use a token).
+
+  - `copy()` downloads only files whose blob SHA differs between the two
+    repositories, so re-running an import is cheap.
+"""
+
+import os
+import re
+import logging
+import tempfile
+import datetime as dt
+
+import pandas as pd
+
+from archive import regions
+from archive.github import Repo, blob_sha
+
+_logger = logging.getLogger(__file__)
+
+ROOT = "archive"
+"""Folder of the archived data in the repository (`archive/{package}/{path}`)"""
+
+DATADIR = os.path.dirname(__file__)
+"""Default local data folder, holding `weather/` and `loads/` (the
+`archive/` folder of a working copy)"""
+
+KINDS = ["weather","loads"]
+"""Archived packages (`cache` package names)"""
+
+FIRST_MAINTAINED_YEAR = 2018
+"""First year `update()` maintains by default (`DESIGN.md` decision 10)"""
+
+DEFAULT_BRANCH = "archive-update"
+"""Branch uploads go to by default (`DESIGN.md` decision 9)"""
+
+SOURCE = ("eudoxys","wecc","wecc")
+"""Owner, name and data folder of the repository `copy()` imports from"""
+
+IMPORT_PATTERNS = {
+    "weather": [r"[^/]+/W_\d{4}\.csv\.gz"],
+    "loads": [
+        r"[^/]+/(R|C|T_elec_1h_training)\.csv\.gz",
+        r"[^/]+/Estimate_[0-9-]+\.csv\.gz",
+        r"units\.csv\.gz",
+        r"MWH_[0-9-]+\.csv",
+        r"CF_[0-9-]+\.csv",
+        r"T_[0-9-]+_None_1MS\.csv\.gz",
+        ],
+    }
+"""Files of a state folder `copy()` imports, by package, as regular
+expressions on the path below `ST/` (`DESIGN.md` decision 13)"""
+
+PACKAGE_FILES = [r"industry\.csv\.gz",r"agriculture\.csv\.gz",r"floorarea(_region\d)?_\d{4}\.csv\.gz"]
+"""Package-wide `loads` files `copy()` imports, as regular expressions"""
+
+def last_year() -> int:
+    """Get the last complete year
+
+    Returns
+    -------
+
+      - `int`: last calendar year (NSRDB may not have published it yet)
+    """
+    return dt.date.today().year - 1
+
+def _select_states(interconnection:str|None,states:list[str]|None) -> list[str]:
+    """@private States selected by interconnection and/or list"""
+    selected = regions.states(interconnection)
+    if states:
+        states = [x.upper() for x in states]
+        for state in states:
+            regions.counties(state) # raises ValueError if not in scope
+        selected = [x for x in selected if x in states]
+    return selected
+
+def required(state:str,year:int,kind:str) -> list[tuple[str,str]]:
+    """List the files a state requires for a year
+
+    Arguments
+    ---------
+
+      - `state`: state abbreviation
+
+      - `year`: data year
+
+      - `kind`: `weather` or `loads`
+
+    Returns
+    -------
+
+      - `list[tuple[str,str]]`: `(county,path)` of each required file, where
+        `path` is the file's path in the repository
+    """
+    if kind not in KINDS:
+        raise ValueError(f"{kind=} is not valid (valid kinds are {', '.join(KINDS)})")
+    result = []
+    for county in regions.counties(state):
+        folder = f"{ROOT}/{kind}/{state}/{county.replace(' ','_')}"
+        if kind == "weather":
+            result.append((county,f"{folder}/W_{year}.csv.gz"))
+        else:
+            from archive import loads # pylint: disable=import-outside-toplevel
+            result.extend((county,f"{folder}/{x}") for x in loads.files(state,county,year))
+    return result
+
+def status( # pylint: disable=too-many-arguments
+        interconnection:str|None=None,
+        states:list[str]|None=None,
+        years:list[int]|None=None,
+        kinds:list[str]|None=None,
+        branch:str="main",
+        repo:Repo|None=None,
+        ) -> pd.DataFrame:
+    """Compare the archive with the files the selected counties require
+
+    Arguments
+    ---------
+
+      - `interconnection`: select the states of this interconnection
+
+      - `states`: select these states (default all, or all of
+        `interconnection`)
+
+      - `years`: data years (default `FIRST_MAINTAINED_YEAR` to
+        `last_year()`)
+
+      - `kinds`: packages (default `KINDS`)
+
+      - `branch`: branch to compare with
+
+      - `repo`: archive repository (default `Repo()`)
+
+    Returns
+    -------
+
+      - `pandas.DataFrame`: one row per required file with the columns
+        `state`, `county`, `kind`, `year`, `path`, and `exists`
+    """
+    repo = repo or Repo()
+    years = years or list(range(FIRST_MAINTAINED_YEAR,last_year()+1))
+    kinds = kinds or KINDS
+    rows = []
+    for state in _select_states(interconnection,states):
+        for kind in kinds:
+            found = repo.list_files(f"{ROOT}/{kind}/{state}",branch)
+            for year in years:
+                for county,path in required(state,year,kind):
+                    rows.append([state,county,kind,year,path,path in found])
+    return pd.DataFrame(rows,columns=["state","county","kind","year","path","exists"])
+
+def local_files(folder:str|None=None,paths:list[str]|None=None) -> dict[str,str]:
+    """Find local data files to upload
+
+    Arguments
+    ---------
+
+      - `folder`: local data folder holding `weather/` and `loads/`
+        (default `DATADIR`)
+
+      - `paths`: only these files or folders (absolute, or relative to
+        `folder`)
+
+    Returns
+    -------
+
+      - `dict[str,str]`: local path of each file, by path in the repository
+        (`archive/{kind}/...`)
+    """
+    folder = os.path.abspath(folder or DATADIR)
+    tops = [os.path.join(folder,x) for x in KINDS]
+    if paths:
+        tops = [x if os.path.isabs(x) else os.path.join(folder,x) for x in paths]
+    result = {}
+    for top in tops:
+        if os.path.isfile(top):
+            names = [top]
+        else:
+            names = [os.path.join(x,z) for x,_,y in os.walk(top) for z in y]
+        for name in names:
+            rel = os.path.relpath(name,folder).replace(os.sep,"/")
+            if rel.split("/")[0] not in KINDS or not re.search(r"\.csv(\.gz)?$",rel):
+                continue
+            result[f"{ROOT}/{rel}"] = name
+    return result
+
+def _groups(files:dict[str,str|bytes]) -> dict[str,dict]:
+    """@private Group files by `kind ST` (or `kind` for package-wide files)"""
+    result = {}
+    for path,item in sorted(files.items()):
+        parts = path.split("/")
+        key = " ".join(parts[1:3]) if len(parts) > 3 else parts[1]
+        result.setdefault(key,{})[path] = item
+    return result
+
+def push( # pylint: disable=too-many-arguments
+        folder:str|None=None,
+        paths:list[str]|None=None,
+        branch:str=DEFAULT_BRANCH,
+        message:str|None=None,
+        repo:Repo|None=None,
+        dry_run:bool=False,
+        ) -> pd.DataFrame:
+    """Upload local data files to the archive, one commit per kind and state
+
+    Arguments
+    ---------
+
+      - `folder`: local data folder (default `DATADIR`)
+
+      - `paths`: only these files or folders (see `local_files()`)
+
+      - `branch`: branch to commit to (created from `main` if needed)
+
+      - `message`: commit message (default `Update KIND ST`)
+
+      - `repo`: archive repository (default `Repo()`)
+
+      - `dry_run`: list what would be uploaded without uploading
+
+    Returns
+    -------
+
+      - `pandas.DataFrame`: one row per commit group with the columns
+        `group`, `files` (local files found), and `commit` (SHA, `None` when
+        nothing changed or `dry_run`)
+
+    Files already in the branch with the same contents are not uploaded,
+    and no file is ever deleted (`DESIGN.md` decision 8).
+    """
+    repo = repo or Repo()
+    rows = []
+    for group,files in _groups(local_files(folder,paths)).items():
+        commit = None
+        if not dry_run:
+            contents = {}
+            for path,name in files.items():
+                with open(name,"rb") as fh:
+                    contents[path] = fh.read()
+            commit = repo.push(contents,branch,message or f"Update {group}")
+            _logger.info(f"{group}: {len(files)} files, commit {commit}")
+        rows.append([group,len(files),commit])
+    return pd.DataFrame(rows,columns=["group","files","commit"])
+
+def copy( # pylint: disable=too-many-arguments,too-many-locals
+        interconnection:str|None=None,
+        states:list[str]|None=None,
+        kinds:list[str]|None=None,
+        branch:str=DEFAULT_BRANCH,
+        repo:Repo|None=None,
+        source:Repo|None=None,
+        package_files:bool=True,
+        dry_run:bool=False,
+        ) -> pd.DataFrame:
+    """Import files from `eudoxys/wecc` (`DESIGN.md` decision 13)
+
+    Arguments
+    ---------
+
+      - `interconnection`: select the states of this interconnection
+
+      - `states`: select these states (default every state the source has)
+
+      - `kinds`: packages (default `KINDS`)
+
+      - `branch`: branch to commit to
+
+      - `repo`: archive repository (default `Repo()`)
+
+      - `source`: source repository (default `Repo(*SOURCE[:2])`)
+
+      - `package_files`: also import the package-wide `loads` files
+
+      - `dry_run`: list what would be copied without copying
+
+    Returns
+    -------
+
+      - `pandas.DataFrame`: one row per commit group with the columns
+        `group`, `files` (source files selected), `copied` (files whose
+        contents differ in the archive), and `commit`
+    """
+    repo = repo or Repo()
+    source = source or Repo(*SOURCE[:2])
+    folder = SOURCE[2]
+    kinds = kinds or KINDS
+    selected = set(_select_states(interconnection,states))
+    compare = branch if repo.head(branch) else "main"
+    rows = []
+
+    def transfer(group,paths,folder):
+        found = repo.list_files(folder,compare) if " " in group else repo.files(folder,compare)
+        todo = {x:y for x,y in paths.items() if found.get(x) != y[1]}
+        commit = None
+        if todo and not dry_run:
+            contents = {}
+            for path,(src,_) in todo.items():
+                data = source.get(src)
+                if data is None:
+                    raise RuntimeError(f"{source!r} has no {src}")
+                contents[path] = data
+            commit = repo.push(contents,branch,f"Import {group} from {source.owner}/{source.name}")
+        rows.append([group,len(paths),len(todo),commit])
+        _logger.info(f"{group}: {len(paths)} files, {len(todo)} to copy, commit {commit}")
+
+    for kind in kinds:
+        tops = source.list_files(f"{folder}/{kind}")
+        states_found = sorted({x.split("/")[2] for x in tops if x.count("/") >= 4})
+        for state in [x for x in states_found if x in selected]:
+            prefix = f"{folder}/{kind}/{state}/"
+            paths = {}
+            for path,sha in tops.items():
+                if path.startswith(prefix) and any(re.fullmatch(x,path[len(prefix):])
+                        for x in IMPORT_PATTERNS[kind]):
+                    paths[f"{ROOT}/{kind}/{state}/{path[len(prefix):]}"] = (path,sha)
+            if paths:
+                transfer(f"{kind} {state}",paths,f"{ROOT}/{kind}/{state}")
+        if kind == "loads" and package_files:
+            prefix = f"{folder}/loads/"
+            paths = {f"{ROOT}/loads/{x[len(prefix):]}":(x,y) for x,y in tops.items()
+                if x.startswith(prefix) and any(re.fullmatch(z,x[len(prefix):]) for z in PACKAGE_FILES)}
+            if paths:
+                transfer("loads",paths,f"{ROOT}/loads")
+    return pd.DataFrame(rows,columns=["group","files","copied","commit"])
+
+def update( # pylint: disable=too-many-arguments,too-many-locals
+        interconnection:str|None=None,
+        states:list[str]|None=None,
+        years:list[int]|None=None,
+        kinds:list[str]|None=None,
+        branch:str=DEFAULT_BRANCH,
+        refresh:bool=False,
+        repo:Repo|None=None,
+        folder:str|None=None,
+        dry_run:bool=False,
+        ) -> pd.DataFrame:
+    """Build and upload the missing files of the selected states
+
+    Arguments
+    ---------
+
+      - `interconnection`, `states`, `years`, `kinds`: selection, as for
+        `status()` (default kinds: `weather` only, decision 15)
+
+      - `branch`: branch to compare with and commit to (if it does not
+        exist yet, `main` is compared)
+
+      - `refresh`: rebuild and upload every selected file, not only the
+        missing ones
+
+      - `repo`: archive repository (default `Repo()`)
+
+      - `folder`: local work folder (default a temporary folder)
+
+      - `dry_run`: report what is missing without building or uploading
+
+    Returns
+    -------
+
+      - `pandas.DataFrame`: one row per state, kind and year with the
+        columns `state`, `kind`, `year`, `missing`, `built`, `failed`, and
+        `commit`
+    """
+    # pylint: disable=import-outside-toplevel
+    from archive import weather as _weather
+    from archive import loads as _loads
+    repo = repo or Repo()
+    kinds = kinds or ["weather"]
+    compare = branch if repo.head(branch) else "main"
+    rows = []
+    with tempfile.TemporaryDirectory(prefix="archive-") as tmp:
+        work = folder or tmp
+        for state in _select_states(interconnection,states):
+            data = status(states=[state],years=years,kinds=kinds,branch=compare,repo=repo)
+            for (kind,year),group in data.groupby(["kind","year"]):
+                missing = int((~group.exists).sum())
+                built = failed = 0
+                commit = None
+                if (missing or refresh) and not dry_run:
+                    module = _weather if kind == "weather" else _loads
+                    summary = module.update(state,int(year),refresh=refresh,folder=os.path.join(work,kind))
+                    failed = int((summary.status == "failed").sum())
+                    built = int(summary.status.isin(["added","refreshed"]).sum())
+                    paths = group.path if refresh else group.path[~group.exists]
+                    names = [x[len(ROOT)+1:] for x in paths]
+                    names = [x for x in names if os.path.exists(os.path.join(work,x))]
+                    if names:
+                        result = push(work,names,branch,f"Update {kind} {state} {year}",repo)
+                        commit = ",".join(x for x in result.commit if x) or None
+                rows.append([state,kind,int(year),missing,built,failed,commit])
+                _logger.info(f"{state} {kind} {year}: {missing} missing, {built} built, "
+                    f"{failed} failed, commit {commit}")
+    return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","commit"])
+
+def blob(path:str) -> str:
+    """Get the git blob SHA of a local file
+
+    Arguments
+    ---------
+
+      - `path`: local file
+
+    Returns
+    -------
+
+      - `str`: blob SHA, comparable with the SHAs of `Repo.list_files()`
+    """
+    with open(path,"rb") as fh:
+        return blob_sha(fh.read())

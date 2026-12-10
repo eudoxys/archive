@@ -1,76 +1,105 @@
-[![Validation](https://github.com/arras-energy/arras-mymodule/actions/workflows/validate.yaml/badge.svg)](https://github.com/arras-energy/arras-mymodule/actions/workflows/validate.yaml)
-[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Farras-energy.github.io%2Farras-mymodule%2Fcoverage%2Fbadge.json)](https://arras-energy.github.io/arras-mymodule/coverage/)
-[![Documentation](https://github.com/arras-energy/arras-mymodule/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/arras-energy/arras-mymodule/actions/workflows/deploy-pages.yml)
+[![Validation](https://github.com/eudoxys/archive/actions/workflows/validate.yaml/badge.svg)](https://github.com/eudoxys/archive/actions/workflows/validate.yaml)
+[![Documentation](https://github.com/eudoxys/archive/actions/workflows/deploy-pages.yaml/badge.svg)](https://github.com/eudoxys/archive/actions/workflows/deploy-pages.yaml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fwww.eudoxys.com%2Farchive%2Fcoverage%2Fbadge.json)](https://www.eudoxys.com/archive/coverage/)
 
-# arras-mymodule
+US load and weather data archive for Eudoxys packages
 
-<!-- template -->
-> **Template.** This repository is the template for Arras Energy module
-> repositories. See [TEMPLATE.md](TEMPLATE.md) to create a new module
-> from it; `.github/new_module.py` removes this note.
-<!-- /template -->
+`eudoxys/archive` holds hourly county weather (NSRDB) and load data (2018
+reference loads and yearly load estimates from the Eudoxys `loads` package)
+for every county of the contiguous United States, in the WECC, Eastern, and
+ERCOT interconnections, where the Eudoxys `cache` package can find them.
+It extends `eudoxys/wecc`, which covers the WECC states only, and keeps
+its file layout, so `Cache(["NY","Albany","W_2023.csv.gz"],package="weather")`
+is the archived file `archive/weather/NY/Albany/W_2023.csv.gz`. The
+`archive` command creates, checks, and updates the data, reading and
+writing the repository through the GitHub REST API only, so maintainers
+never need to clone the data. See [DESIGN.md](DESIGN.md) for the design and
+its open questions.
 
-The gridlabd `mymodule` module for [Arras Energy](https://www.arras.energy/), implemented in Python for the [`arras`](https://github.com/arras-energy/arras) engine. The package provides the class `myclass` and the `mymodule::message_flags` global, as gridlabd's `module/mymodule` publishes them.
+# Documentation
 
-## Documentation
+See https://www.eudoxys.com/archive
 
-See https://arras-energy.github.io/arras-mymodule for the classes, their properties and behavior, and the differences from gridlabd.
+# Installation
 
-See https://arras-energy.github.io/arras for the `arras` engine, and https://docs.gridlabd.us/ for HiPAS GridLAB-D.
+Install using Eudoxys Package Manager:
 
-## Installation
+    pip install --upgrade eudoxys
+    epm install archive
 
-`arras` installs this package itself the first time a model loads the module (`module mymodule;`) and no installed package provides it: it finds this repository, `arras-energy/arras-mymodule`, and installs it with `pip` into the running Python (see `arras.model.install_module()`). To install it ahead of time, for example on a computer without network access at run time:
+Install using `pip`:
 
-```bash
-pip install "arras-mymodule @ git+https://github.com/arras-energy/arras-mymodule"
-```
+    pip install git+https://github.com/eudoxys/archive
 
-The package needs Python 3.12 and `arras`, which `pip` installs from `arras-energy/arras` when it is not installed already. An installed `arras` is kept.
+The package needs Python 3.12. Installing it never installs the archived
+data.
 
-## Example
+# Credentials
 
-A model loads the module as gridlabd does, with `module mymodule;`:
+  - GitHub token: `GITHUB_TOKEN`, or the first line of `~/.github/token`.
+    Optional for reading (60 requests/hour without one), required for
+    `push`, `import` and `update`, which write to a branch.
 
-```python
->>> from arras import Model, Runner
->>> m = Model()
->>> m.read_glm("""
-... clock { timezone "UTC"; starttime "2020-01-01 00:00:00"; stoptime "2020-01-01 02:00:00"; }
-... module mymodule;
-... object myclass { name "c1"; step 5 W; }
-... """)
->>> Runner(model=m).returncode
-0
->>> m.get_property("c1", "value")
-'10 W'
-```
+  - NSRDB key: `~/.nsrdb/credentials.json` (run `weather register`), to
+    build weather and load files.
 
-The classes of the module, in gridlabd's registration order:
+# Maintenance
 
-```python
->>> import mymodule
->>> [oclass.name for oclass in mymodule.classes()]
-['myclass']
-```
+## Work on the code without the data
 
-## Maintenance
+The archive holds several GB of data. Clone it without them:
 
-```bash
-python3.12 -m venv .venv && . .venv/bin/activate
-pip install -e . pytest pytest-cov
-pip install --no-deps "arras-assert @ git+https://github.com/arras-energy/arras-assert"  # the autotests load module assert
-pytest --cov                                          # tests, with coverage
-python3 src/mymodule/_validate/validate_classes.py    # classes against gridlabd's
-python3 .github/check_manifest.py                     # MANIFEST.md covers every file
-python3 .github/datamodel.py                          # DATAMODEL.json and DATAMODEL.md from the classes
-make docs                                             # documentation in docs/
-```
+    git clone --filter=blob:none --no-checkout https://github.com/eudoxys/archive
+    cd archive
+    git sparse-checkout set --no-cone '/*' '!/archive/weather/' '!/archive/loads/'
+    git checkout main
 
-To test with an `arras` working copy rather than its `main`, install it first (`pip install -e ../arras`); `pip` keeps it. See `src/mymodule/_test/README.md` for what the tests check and `src/mymodule/_validate/README.md` for the validation. The coverage report for `main` is published at https://arras-energy.github.io/arras-mymodule/coverage/.
+The data are still in the index, so commits keep them; never commit with a
+tool that rewrites the whole tree from the working copy.
 
-Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md). The design and its decisions are in [DESIGN.md](DESIGN.md), a map of the files in [MANIFEST.md](MANIFEST.md), and the data dictionary of the classes in [DATAMODEL.json](DATAMODEL.json), with its Mermaid diagrams in [DATAMODEL.md](DATAMODEL.md).
+## Update docs
 
-## Source Code Repositories
+    make docs
 
-See https://github.com/arras-energy for the project's repositories.
+## Run tests
+
+    pip install -e . pytest pytest-cov
+    pytest --cov
+
+The tests use a local fake of the GitHub API and synthetic data; one test
+(marker `network`) reads `eudoxys/wecc` through the real API. See
+[`archive/_test/README.md`](archive/_test/README.md).
+
+## Update the data
+
+See what is missing, e.g., for the 2024 weather of the ERCOT states:
+
+    archive status -i ERCOT -y 2024 -k weather
+
+Build and upload the missing files to the branch `archive-update`, then
+open a pull request to `main`:
+
+    archive update -i ERCOT -y 2024 -k weather
+
+The *Update archive* workflow does this monthly for the weather of the last
+complete year. Seed the WECC states from `eudoxys/wecc` with
+
+    archive import
+
+# Examples
+
+## Command line
+
+    archive states -i ERCOT
+    archive status -s NV -y 2020 -k weather
+    archive get weather/NV/Clark/W_2020.csv.gz
+
+## Python
+
+    from archive.github import Repo
+    repo = Repo()
+    data = repo.get("archive/weather/NV/Clark/W_2020.csv.gz")
+
+## Acknowledgments
+
+- This work was authored in part for the U.S. Department of Energy (DOE) by the National Laboratory of the Rockies under Contract No. DE-AC36-08GO28308 through a grant from the Grid Controls and Communications Devision and by Lawrence Livermore National Laboratory under Contract DE-AC52-07NA27344 through a grant from the Advanced Grid Modeling Program.

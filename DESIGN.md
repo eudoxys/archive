@@ -1,130 +1,256 @@
-# arras-energy/arras-mymodule — package design (draft 1)
+# eudoxys/archive — package design (draft 1)
 
-Status: package decisions (group 1) from `arras-energy/arras-module-template`,
-2026-11-28; module decisions (group N) to be written.
-
-TEMPLATE: group 1 records the decisions that every module distribution
-shares; keep them and edit only what differs for this module. Add the
-module's own decisions as a new group. If the module moved from `arras`,
-the group keeps the number it had in `arras/DESIGN.md` (as group 8 in
-`arras-assert` and group 10 in `arras-tape`), so citations name the same
-decision in both repositories.
+Status: draft for review, 2026-12-10
 
 ## Purpose
 
-`arras-mymodule` is the gridlabd `mymodule` module for the `arras` engine of
-Arras Energy (HiPAS GridLAB-D), as a distribution of its own. It provides
-the top-level package `mymodule`, which registers the module's classes and
-`mymodule::` globals when a model loads the module (`module mymodule;`),
-and gives their objects the behavior of gridlabd's `module/mymodule` in
-`arras.runner.Runner` simulations.
+`eudoxys/archive` is the US-wide successor of `eudoxys/wecc` as a data
+archive for the Eudoxys `cache` package. It holds, in the repository
+itself, hourly **weather** and **load** data for every county of the
+contiguous United States, in the three interconnections:
 
-Excluded: the `arras` engine itself (models, classes, the runner, the
-find-expression subset `arras._find`, and the core behavior of
-`arras._core`), which is in
-[arras-energy/arras](https://github.com/arras-energy/arras).
+| interconnection | `fips` `SYSTEM` | counties | states with at least one county |
+|---|---|---|---|
+| Western (WECC) | `WECC` | 407 | 13 (AZ CA CO ID MT NM NV OR SD TX UT WA WY) |
+| Eastern | `EAST` | 2,502 | 39 and DC |
+| Texas (ERCOT) | `ERCOT` | 199 | 1 (TX) |
 
-Reference version: gridlabd `master` at 076e78a (2026-08-16). Every
-"Differences from gridlabd" section in the module docstrings is stated
-against that commit.
+and the package `archive` with a CLI (`archive`) to create, maintain, and
+update those data. `cache.Cache` finds a file here the same way it finds
+one in `eudoxys/wecc` today: by package name and cache path, e.g.
+`Cache(["NY","Albany","W_2023.csv.gz"],package="weather")` is
+`archive/weather/NY/Albany/W_2023.csv.gz`.
+
+Included: county weather files (NSRDB, through the `weather` package),
+county load files (2018 reference loads and per-year load estimates,
+through the `loads` package), the county index and the estimator clusters.
+
+Excluded:
+
+- Alaska and Hawaii (not part of any of the three interconnections; see
+  Open questions).
+- The raw ResStock/ComStock building-type files (`R??.csv.gz`,
+  `C??.csv.gz`) that `eudoxys/wecc` holds: 17 GB for the WECC states
+  alone, about 70 GB for the US (estimate), past what a GitHub repository
+  can hold. `loads` rebuilds them from NREL when needed (decision 5).
+- Calibrated (EIA 861M-anchored) county and node estimates, the WECC240
+  node model and rooftop PV, which stay in `eudoxys/wecc` and `eudoxys/loads`
+  until an EIA-anchored US estimate is designed (planned, decision 17).
+
+Coverage: weather and load estimates for 2018 through the last complete
+NSRDB year (2025 at this writing), for all counties of every state in
+scope; 2018 reference loads for all counties; earlier years on request
+(decision 10).
 
 ## Decisions settled
 
-Decisions are numbered `MAJOR.MINOR`, as in `arras`. Numbers are
-permanent: a new decision takes the next minor number in its group, and a
-reversed decision is edited in place with the date noted rather than
-deleted.
-
-### 1. Package
+Numbers are permanent: add `Nb` rows for related later decisions; edit a
+reversed decision in place and note the date.
 
 | # | Decision |
 |---|---|
-| 1.1 | The distribution `arras-mymodule`, in the repository `arras-energy/arras-mymodule`, holds the top-level package `mymodule` in `src/mymodule/` and registers it as the `arras.modules` entry point `mymodule = "mymodule:load"` (`arras` decisions 1.13, 1.14). It depends on `arras` only (`arras @ git+https://github.com/arras-energy/arras`, in `requirements.txt`) and otherwise on the standard library. |
-| 1.2 | `arras` installs the distribution when a model loads `mymodule` and no installed package provides it (`arras.model.install_module()`, `arras` decision 6.17); users may install it ahead of time with `pip`. Nothing in this package installs other packages. |
-| 1.3 | Tests are fast and self-contained: no network, no credentials, no gridlabd install. The repository `conftest.py` turns `arras` module installs off. Coverage is reported but has no threshold. The README examples and the module docstring examples run as doctests. The ported autotests load `module assert;`, so `arras-assert` is a test dependency, installed by CI with `--no-deps` and not listed in `requirements.txt`. |
-| 1.4 | Python 3.12 only (`requires-python = "== 3.12.*"`), as `arras`. CI pins `ubuntu-24.04` and Python 3.12, installs the package non-editable (with `arras` from its `main`), checks `MANIFEST.md`, runs pylint (informational) and the tests with coverage, and runs weekly as well, because `arras` changes without a push here. |
-| 1.5 | Documentation is pdoc from the docstrings, published with the coverage report at https://arras-energy.github.io/arras-mymodule after Validation passes on `main`. The docstring style is `arras`'s (decision 1.7 there): Syntax, a spec-style Description, Examples with real output, Caveats, Differences from gridlabd, References. |
-| 1.6 | Validation compares the classes the package registers with the classes gridlabd's C++ source publishes, extracted by a script (`src/mymodule/_validate/extract_classes.py`) into `src/mymodule/_validate/data/gridlabd_classes.json`, since there is no gridlabd build to run `--modhelp`; the differences found are recorded in `src/mymodule/_validate/README.md` and checked by a test, so a change in the class definitions shows up as a test failure. Behavior is validated by the ported gridlabd autotests (`src/mymodule/_test/data/`). |
-| 1.7 | One module per class, with one public class whose `NAME` is the gridlabd class name, derived from `_base.MymoduleClass`, which registers the class from its `NAME`, `PASSCONFIG`, `TRL`, `PROPERTIES`, and `EVENTS`. Object behavior comes from class event handlers `python:mymodule.EVENT` (`arras` decision 2.6), which dispatch to the classmethod `EVENT(model, name, t)` of the object's class. Shared code is in private modules: `_base.py` (registration), `_common.py` (messages, per-object state, and the names imported from `arras._core`). |
-| 1.8 | Errors raise `MymoduleError` (an `arras.exceptions.ArrasException`); object errors are written as `gl_error()` writes them and end the run with `RUNERR` (`Runner.setexitcode()`, `arras` decision 2.14), as gridlabd's `output_error()` does. |
-| 1.9 | The data dictionary of the module's classes is generated, not written: `.github/datamodel.py` loads the module named by the `arras.modules` entry point into an empty `arras.model.Model` and writes `DATAMODEL.json` (the module globals and, for each class in registration order, its parent, Python class, summary from its module docstring, pass configuration, TRL, event handlers, and published properties with type, unit, keywords, access, flags, default, description, and, for `object` properties, the classes referred to) and `DATAMODEL.md` (Mermaid class diagrams: an overview of inheritance and references, then the classes with their properties, split by `GROUPS` when a diagram would exceed Mermaid's default 50,000-character limit). gridlabd does not publish the class an `object` property refers to, so `REFERENCES` in the script lists it for every `object` property (`module:class` for another module's class, an empty list for any object); the script fails when an `object` property has no entry, an entry names no `object` property, or a diagram is too large. CI runs it with `--check`, which fails when either file differs from what the script writes, so a class change is merged with its data dictionary. Only `REFERENCES` and `GROUPS` are specific to a module; the rest of the script is the same in every module repository (arras-energy/arras-module-template#1, from arras-energy/arras-powerflow#18). |
+| 1 | Scope is every county of the contiguous US and DC (3,108 counties). A county's interconnection is the `fips.counties.Counties` `SYSTEM` column (`WECC`, `EAST`, `ERCOT`). CLI names are `WECC`, `EAST` (alias `EASTERN`), and `ERCOT` (alias `TEXAS`). |
+| 2 | Files are kept by state, not by interconnection. A state is in an interconnection when at least one of its counties is, and selecting a state covers all its counties (as `eudoxys/wecc` covers all 254 TX counties). Interconnection selects which states (and, for load estimates, which cluster set) a command works on. |
+| 3 | The archive layout is `archive/{package}/{path}`, the same as `wecc/{package}/{path}` in `eudoxys/wecc`, with `package` in `weather` and `loads` and `path` the `cache.Cache` path (`ST/COUNTY/NAME`, `COUNTY` with spaces replaced by underscores). Files that exist in `eudoxys/wecc` keep their names and contents here. |
+| 4 | File contracts are those of `wecc.weather` and `wecc.loads`: weather columns `temperature_degF`, `humidity_pc`, `global_Wpms`, `direct_Wpms`, `diffuse_Wpms`; loads `R.csv.gz`, `C.csv.gz`, `T_elec_1h_training.csv.gz` (2018 reference) and `Estimate_YYYY.csv.gz` (`elec_total_MW`); one row per hour, hour-beginning, UTC `timestamp` index; gzip without a timestamp, so identical data gives identical bytes. |
+| 5 | The raw ResStock/ComStock building-type files are not archived (size; see Purpose). `archive loads` builds them in the `loads` cache and archives only the files in decision 4. |
+| 6 | Every access to GitHub files goes through the GitHub REST API (`https://api.github.com`): reads through the contents API with the raw media type, listings through the git trees API, writes through the git data API (blobs, trees, commits, refs). No `raw.githubusercontent.com` URLs and no `git clone` of the data are needed to read, check, or update the archive. |
+| 7 | The GitHub token is read from the `GITHUB_TOKEN` environment variable, else from the file `~/.github/token`. Reads work without a token at GitHub's unauthenticated rate (60 requests/hour); writes need one with contents write access. The token is never logged, printed, or written to a file by the package. |
+| 8 | Writes never delete. Each push creates one tree on the `base_tree` of the branch head holding only added or changed blobs, then one commit, then moves the branch ref (non-forced). Files that are not present locally, such as everything outside a sparse checkout, are therefore always kept. A ref update that loses a race is retried on the new head. |
+| 9 | Pushes go to a branch (default `archive-update`), never to `main` unless `--branch main` is given explicitly; data reach `main` by pull request so `validate-data.yaml` checks them. |
+| 10 | Weather comes from NSRDB through the `weather` package (`weather.Weather(state,county,year)`), with NSRDB credentials in `~/.nsrdb/credentials.json`. The maintained years are 2018 through last year (`archive update` default); any NSRDB year from 1998 can be added with `archive weather ST YEAR`. |
+| 11 | Loads come from the `loads` package, as in `wecc.loads`: the 2018 reference files for every county, and `Estimate_YYYY.csv.gz` for every county with a cluster medoid in `archive/clusters.csv` (columns `county_st,interconnection,medoid`), predicted by `loads.estimator.Estimator` with the medoid's harmonics in `archive/clusters_harmonics.csv`. The WECC rows are copied from `eudoxys/wecc`. |
+| 12 | EAST and ERCOT clusters are computed by `archive clusters INTERCONNECTION`, with `loads.cluster.Cluster(...).kmeans(n_clusters=K)` on `elec_total_MW`, `K=6` by default as for WECC (assumption; override with `--clusters K`). Medoids without selected harmonics use `DEFAULT_HARMONICS = [3,2,5]`, the median of the six WECC medoids (assumption; override by adding the medoid to `clusters_harmonics.csv`). |
+| 13 | `archive import` seeds the archive from `eudoxys/wecc` through the API (download from `wecc`, upload to `archive`), state by state, for the files in decision 4 and the state and package-wide `loads` files (`units.csv.gz`, `MWH_*`, `CF_*`, `T_*_1MS*`, `industry.csv.gz`, `agriculture.csv.gz`, `floorarea*`). |
+| 14 | `cache` scans `eudoxys/archive` first and `eudoxys/wecc` second, both through the API (eudoxys/cache change; see Dependencies). `wecc` stays a fallback until the archive holds all its decision 4 files. |
+| 15 | A scheduled workflow (`update-archive.yaml`, monthly and on demand) adds missing **weather** files for the last complete year, one job per state, and opens one pull request. Load files are updated by hand (`archive update --kind loads`), because a county takes minutes and a large state hours on an empty cache. |
+| 16 | CI: `validate.yaml` runs pylint, the fast tests, and the manifest check on a sparse checkout without the data; `validate-data.yaml` runs on pull requests that change `archive/weather/**` or `archive/loads/**` and checks the contract (decision 4) of each changed file, read through the API, without checking out the data. |
+| 17 | Planned: an EIA-anchored US estimate (EIA 861M monthly retail sales, as `wecc_estimate.py` does for WECC) and a validation of the county estimates summed to balancing authorities against EIA-930 hourly demand (`archive/_validate/validate_eia930.py`, EIA key in `~/.eia/api_key`). |
+| 18 | Python 3.12 only, because `loads` requires it. |
 
 ## Conventions inherited
 
-From `arras` ([DESIGN.md](https://github.com/arras-energy/arras/blob/main/DESIGN.md),
-"Conventions inherited"), and through it the Eudoxys package guidelines
-([eudoxys/claude](https://github.com/eudoxys/claude), `skills/eudoxys-package`):
+From `eudoxys/wecc` (the code of `wecc.weather` and `wecc.loads` is the
+starting point of `archive.weather` and `archive.loads`):
 
-- `src/` layout with the tests in `src/mymodule/_test/` and their data in
-  `src/mymodule/_test/data/`, each with a README (`arras` decision 1.11);
-  test file names start with `test_mymodule_` so that they do not repeat
-  those of other packages;
-- one module per class with one public class; private helpers start
-  with `_`;
-- behavior from class event handlers `python:mymodule.EVENT` (`arras`
-  decisions 1.13, 2.6); messages through `Runner.current()`;
-- exceptions derived from `arras.exceptions.ArrasException`
-  (`MymoduleError`), arguments checked early;
-- "Differences from gridlabd" numbered in each module docstring with the
-  reference commit (`arras` decision 1.4);
-- pinned runner and Python in CI; pylint informational; coverage
-  informational;
-- one concern per PR, each PR referencing an approved issue
-  (`CONTRIBUTING.md`); every issue assigned (`assign-issues.yaml`).
+- `update(state,year,refresh=False,folder=None)` returns a frame indexed by
+  county with `status` (`added`, `refreshed`, `unchanged`, `skipped`,
+  `failed`); a county failure is reported, not raised.
+- Files are validated before they replace anything and are written
+  atomically.
+- Credentials are checked before the first download, not discovered by a
+  failure halfway through a state.
 
-Departures from the Eudoxys guidelines, as in `arras`: the `src/` layout,
-the documentation at `arras-energy.github.io` rather than `eudoxys.com`,
-and no `"eudoxys"` keyword (not a Eudoxys package; not installed with
-`epm`).
+From the `eudoxys-package` skill: package layout, `cli.py` conventions
+(`-d|--debug`, `-w|--warning`, exit codes), pdoc docstrings, `_test` and
+`_validate` folders, MANIFEST, CI workflows, approved-issue rule, releases
+`YEAR.MONTH.SEQUENCE`.
 
 ## Module layout
 
 ```
-src/mymodule/      gridlabd mymodule module, entry point mymodule:load
-  __init__.py      package docs; load(model), classes(), init/precommit/presync/sync/postsync/commit/finalize(name,t)
-  myclass.py       Myclass: class myclass (TEMPLATE example; replace)
-  _base.py         MymoduleClass: registration shared by the classes
-  _common.py       messages, per-object state; names from arras._core
-  _test/           pytest tests
-    data/          gridlabd mymodule autotests ported to arras
-  _validate/       class definitions compared with gridlabd's source (1.6)
-    data/          classes extracted from gridlabd's source
+archive/
+  __init__.py       package docs, re-exports
+  cli.py            main(): archive COMMAND ...
+  regions.py        interconnections(), states(ic), counties(st), county index
+  github.py         GitHub REST client: Repo(owner,name,token).get/exists/list_files/push
+  weather.py        update(state,year,...): county weather files (weather package)
+  loads.py          update(state,year,...): county load files (loads package)
+  remote.py         status(), push(), copy() (import), required files per state
+  clusters.py       clusters(interconnection,k): EAST/ERCOT medoids (loads package)
+  clusters.csv      county -> medoid (county_st,interconnection,medoid)
+  clusters_harmonics.csv  medoid -> [yearly,weekly,daily] harmonics
+  weather/          archived weather files ST/COUNTY/W_YYYY.csv.gz
+  loads/            archived load files ST/COUNTY/{R,C,T_elec_1h_training,Estimate_YYYY}.csv.gz
+  _test/            fast tests (synthetic data, fake GitHub API)
+  _validate/        contract checks used by CI, EIA-930 validation
+  # planned
+  estimate.py       EIA 861M-anchored county estimate (decision 17)
 ```
 
-Dependencies on `arras`:
+### CLI
 
-```mermaid
-graph LR
-  mymodule --> arras.model
-  mymodule --> arras.module
-  mymodule --> arras.oclass
-  mymodule --> arras.runner
-  mymodule --> arras._core
+```
+archive states [-i IC]                       list states (and counties) in scope
+archive status [-i IC] [-s ST] [-y YEAR] [-k KIND] [-b BRANCH]
+                                             compare the archive with the required files
+archive weather ST YEAR [-r] [-q] [-f DIR]   build county weather files locally
+archive loads ST YEAR [-r] [-q] [-f DIR]     build county load files locally
+archive clusters IC [-K K]                   compute EAST or ERCOT clusters
+archive push [-f DIR] [-b BRANCH] [-m MSG] [PATH ...]
+                                             upload local files through the API (no deletes)
+archive import [-s ST] [-b BRANCH]           copy decision 13 files from eudoxys/wecc
+archive update [-i IC] [-s ST] [-y YEAR] [-k KIND] [-b BRANCH] [--dry-run]
+                                             status + build missing + push, state by state
+archive get PACKAGE/PATH [-o FILE]           download one archived file through the API
 ```
 
-## Contracts
+### Contracts
 
-| function | called by | does |
+`weather.update` and `loads.update` behave as their `wecc` counterparts
+(decision 4 and Conventions), with any state of decision 1 in place of a
+WECC state. `remote.status(...)` returns one row per required file:
+`state`, `county`, `package`, `name`, `year`, `exists` (in the branch).
+
+## Sources
+
+| output | primary source | fallback | anchor/reconciliation |
+|---|---|---|---|
+| `W_YYYY.csv.gz` | NSRDB GOES aggregated v4 via `weather` | none (county reported `failed`) | none |
+| `R`, `C`, `T_elec_1h_training` (2018) | ResStock/ComStock 2018 via `loads` | none | none |
+| `Estimate_YYYY.csv.gz` | `loads.estimator.Estimator` with county weather | none | not calibrated (decision 17) |
+| `clusters.csv` | WECC: `eudoxys/wecc`; EAST/ERCOT: `archive clusters` | none | none |
+
+## Method
+
+1. **Status.** List the branch's tree under `archive/{package}/{ST}` (one
+   recursive git trees call per state and package) and compare it with the
+   required files of each county and year (decision 4, 11).
+2. **Build.** For missing (or, with `--refresh`, all) files, run
+   `weather.update` or `loads.update` into a local work folder (default
+   `archive/` of the working copy, ignored when not a clone).
+3. **Check.** Each file passes its contract check before it is written.
+4. **Push.** Upload the new or changed files of a state as blobs, then one
+   tree on the branch head, one commit (`Update weather NV 2025`), and a
+   non-forced ref update (decision 8).
+5. **Review.** A pull request from the branch to `main` runs
+   `validate-data.yaml` on the changed files.
+
+Differences from reference totals are not computed in this version.
+
+## Outputs
+
+### `archive/weather/ST/COUNTY/W_YYYY.csv.gz`
+
+Key: `timestamp` (UTC, hour-beginning).
+
+| column | dtype | notes |
 |---|---|---|
-| `load(model)` | `arras.model.Model.load_module("mymodule")` (entry point) | loads the module in `Module.registry`; registers the classes (once per process); creates the `mymodule::` globals in the model |
-| `init`, `precommit`, `presync`, `sync`, `postsync`, `commit`, `finalize` `(name, t)` | the class event handlers | the event of the object's class; raises `MymoduleError` outside a run or for an object of another module |
-| `classes()` | users | the registered classes of module `mymodule`, in registration order |
+| `timestamp` | datetime (UTC) | index |
+| `temperature_degF` | float | dry-bulb |
+| `humidity_pc` | float | relative humidity, % |
+| `global_Wpms` | float | GHI, W/m² |
+| `direct_Wpms` | float | DNI, W/m² |
+| `diffuse_Wpms` | float | DHI, W/m² |
 
-## Dependencies
+### `archive/loads/ST/COUNTY/Estimate_YYYY.csv.gz`
+
+| column | dtype | notes |
+|---|---|---|
+| `timestamp` | datetime (UTC) | index |
+| `elec_total_MW` | float | uncalibrated estimate, MW |
+
+Example rows (values are illustrative only):
+
+```
+timestamp,elec_total_MW
+2025-01-01 00:00:00+00:00,412.7
+2025-01-01 01:00:00+00:00,398.2
+```
+
+The 2018 reference files have the columns `loads` writes (see
+`loads.residential`, `loads.commercial`, `loads.total`).
+
+### `archive/counties.csv`
+
+The county index (`ST,COUNTY,FIPS,interconnection`), written by
+`archive states --write` from `fips` so readers without `fips` can map
+states to interconnections.
+
+## Files and formats
+
+Gzipped CSV as in decision 4. Size estimates (from the `eudoxys/wecc`
+averages; to confirm on real data):
+
+| part | per county | US (3,108 counties) |
+|---|---|---|
+| weather, one year | 86 kB | 0.27 GB |
+| weather, 2018–2025 | 0.7 MB | 2.1 GB |
+| 2018 reference loads (R, C, T) | 0.7 MB | 2.1 GB |
+| load estimate, one year | 0.1 MB | 0.3 GB |
+| total, 2018–2025 | | about 6.6 GB |
+
+GitHub recommends repositories under 5 GB and refuses files over 100 MB;
+no file here is near 100 MB, but the total passes 5 GB around 2022 data for
+all counties (see Known issues).
+
+## Dependencies and gaps in sibling packages
 
 | need | status |
 |---|---|
-| `arras` | ✔ `arras-energy/arras` `main`, with `arras._core` (`arras` decision 1.16), `Runner.setexitcode()` (2.14), and `Model.module_installer` (6.17) |
-| `arras-assert` | test only: the ported autotests load `module assert;` (1.3) |
-| third-party packages | none |
-| `gridlabd` install | not needed; the validation reads gridlabd's source through the committed extract (1.6) |
+| county index with interconnection | `fips.counties.Counties` `SYSTEM` ✔ |
+| NSRDB county weather | `weather.Weather` ✔ |
+| 2018 reference loads, estimator | `loads.residential`, `loads.commercial`, `loads.total`, `loads.estimator` ✔ |
+| clustering | `loads.cluster.Cluster` ✔ (WECC clusters only computed so far) |
+| harmonics for EAST/ERCOT medoids | none; `loads/_explore/explore_estimator.py` to be run (decision 12 default until then) |
+| `cache` reading this archive through the API | eudoxys/cache: `ARCHIVES` with API templates, raw media type and token (change to open after this design is agreed) |
+| EIA-930 demand for validation | `eia.form930` ✔ |
 
 ## Known issues to handle
 
-- The package imports the private `arras._core`; a change to it in `arras`
-  can break this package. This repository's CI tests `arras` `main` after
-  the merge, and weekly.
+- Unauthenticated API reads are limited to 60 requests/hour per IP;
+  `cache` users without a token reach that after about 30 files. With a
+  token the limit is 5,000/hour. (`raw.githubusercontent.com` is not used,
+  per decision 6.)
+- The recursive git trees call truncates past 100,000 entries or 7 MB;
+  listings are made per state and package to stay below that.
+- The contents API serves files up to 100 MB with the raw media type.
+- The repository size passes GitHub's 5 GB recommendation at about 6.6 GB
+  (estimate); if GitHub objects, split by package (`archive-weather`,
+  `archive-loads`) with `cache.ARCHIVES` listing both.
+- `fips` county names with non-ASCII characters (`Doña Ana NM`) are used
+  as-is in paths; git quotes them in `git ls-files` unless
+  `core.quotepath=off`.
+- Three stray `20??/C.csv.gz` files in `eudoxys/wecc` are not imported.
+- NSRDB publishes a year some months after it ends; until then
+  `archive update` reports that year's files `failed`, not missing data.
 
 ## Open questions
 
-None at this time.
+1. Alaska and Hawaii: exclude (current), or add as `AK` and `HI` systems
+   with weather only (NSRDB covers HI fully and AK partially; `loads`
+   reference data do not cover them).
+2. Seed from `eudoxys/wecc` (decision 13) or rebuild WECC from sources so
+   the whole archive comes from one code version.
+3. Years before 2018: keep on request only (current), or maintain a fixed
+   range such as 2015–present.

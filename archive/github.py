@@ -1,0 +1,520 @@
+"""GitHub REST API access to the archive repository
+
+All access to files in GitHub repositories goes through the GitHub REST API
+(`https://api.github.com`), never through `raw.githubusercontent.com` or a
+clone (`DESIGN.md` decision 6):
+
+  - files are read with the contents API and the raw media type
+    (`Repo.get()`, `Repo.exists()`);
+
+  - folders are listed with the git trees API (`Repo.list_files()`);
+
+  - files are written with the git data API: blobs, one tree on the
+    branch head's tree, one commit, and a non-forced ref update
+    (`Repo.push()`), so files that are not pushed are never deleted
+    (decision 8).
+
+Token
+-----
+
+The token is read from the environment variable `GITHUB_TOKEN`, else from
+the file `~/.github/token` (decision 7). Reads work without one, at
+GitHub's unauthenticated rate of 60 requests per hour; writes need a token
+with contents write access. The token is sent only in the `Authorization`
+header of requests to `API`, and is never logged or printed.
+
+Examples
+--------
+
+    from archive.github import Repo
+    repo = Repo()                                  # eudoxys/archive
+    data = repo.get("archive/weather/NV/Clark/W_2020.csv.gz")
+    names = repo.list_files("archive/weather/NV") # {path: blob sha}
+    repo.push({"archive/weather/NV/Clark/W_2025.csv.gz": b"..."},
+        branch="archive-update",message="Update weather NV 2025")
+
+Caveats
+-------
+
+  - `list_files()` uses one recursive trees call per folder; GitHub truncates
+    those past 100,000 entries, which raises `GitHubError` rather than
+    returning a partial list.
+
+  - The contents API serves files up to 100 MB.
+
+  - Requests that hit the rate limit wait until the limit resets when that
+    is less than `MAX_WAIT` seconds away, otherwise raise `GitHubError`.
+"""
+
+import os
+import re
+import json
+import time
+import base64
+import hashlib
+import logging
+import urllib.error
+import urllib.parse
+import urllib.request
+
+_logger = logging.getLogger(__file__)
+
+API = "https://api.github.com"
+"""GitHub REST API root"""
+
+OWNER = "eudoxys"
+"""Default repository owner"""
+
+NAME = "archive"
+"""Default repository name"""
+
+DEFAULT_BRANCH = "main"
+"""Default branch read when no branch is given"""
+
+TOKEN_ENV = "GITHUB_TOKEN"
+"""Environment variable holding the GitHub token"""
+
+TOKEN_FILE = os.path.join("~",".github","token")
+"""File holding the GitHub token (used when `TOKEN_ENV` is not set)"""
+
+TIMEOUT = 60
+"""Timeout in seconds of each request"""
+
+RETRIES = 4
+"""Attempts of a request that fails with a network or server error"""
+
+MAX_WAIT = 900
+"""Longest wait in seconds for a rate limit to reset before giving up"""
+
+API_VERSION = "2022-11-28"
+"""GitHub REST API version requested"""
+
+class GitHubError(Exception):
+    """GitHub API request failed"""
+
+    def __init__(self,message:str,status:int|None=None):
+        super().__init__(message)
+        self.status = status
+        """HTTP status code, or `None` for a network error"""
+
+def get_token() -> str|None:
+    """Get the GitHub token
+
+    Returns
+    -------
+
+      - `str|None`: the value of `TOKEN_ENV`, else the first line of
+        `TOKEN_FILE`, else `None`
+    """
+    value = os.environ.get(TOKEN_ENV)
+    if value:
+        return value.strip()
+    path = os.path.expanduser(TOKEN_FILE)
+    if os.path.exists(path):
+        with open(path,encoding="utf-8") as fh:
+            value = fh.readline().strip()
+        return value or None
+    return None
+
+def blob_sha(data:bytes) -> str:
+    """Get the git blob SHA-1 of file contents
+
+    Arguments
+    ---------
+
+      - `data`: file contents
+
+    Returns
+    -------
+
+      - `str`: the SHA git (and GitHub) gives a blob with these contents,
+        used to skip uploading files that are unchanged
+    """
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+class Repo:
+    """GitHub repository accessed through the REST API"""
+
+    def __init__(self,
+            owner:str=OWNER,
+            name:str=NAME,
+            token:str|None=None,
+            api:str|None=None,
+            ):
+        """Construct a repository handle
+
+        Arguments
+        ---------
+
+          - `owner`: repository owner
+
+          - `name`: repository name
+
+          - `token`: GitHub token (default from `get_token()`)
+
+          - `api`: API root URL (default `API`; tests use a local server)
+        """
+        assert isinstance(owner,str) and owner, f"{owner=} must be a non-empty string"
+        assert isinstance(name,str) and name, f"{name=} must be a non-empty string"
+        self.owner = owner
+        """Repository owner"""
+        self.name = name
+        """Repository name"""
+        self.api = (api or API).rstrip("/")
+        """API root URL"""
+        self._token = token if token is not None else get_token()
+        self._trees = {} # (ref,folder) -> {name:sha}, cleared by push()
+        self._shas = {} # (commit,folder) -> tree sha (immutable)
+
+    def __repr__(self):
+        return f"Repo(owner='{self.owner}',name='{self.name}')"
+
+    @property
+    def authenticated(self) -> bool:
+        """`True` if requests carry a token"""
+        return bool(self._token)
+
+    def _url(self,path:str,**query) -> str:
+        url = f"{self.api}/repos/{self.owner}/{self.name}/{path}"
+        query = {x:y for x,y in query.items() if y is not None}
+        return url + ("?" + urllib.parse.urlencode(query) if query else "")
+
+    def request(self,
+            method:str,
+            path:str,
+            body:dict|None=None,
+            raw:bool=False,
+            **query,
+            ) -> dict|list|bytes|None:
+        """Send one API request
+
+        Arguments
+        ---------
+
+          - `method`: HTTP method
+
+          - `path`: path below `repos/OWNER/NAME/`
+
+          - `body`: JSON body
+
+          - `raw`: request the raw media type and return bytes
+
+          - `**query`: query parameters (`None` values are left out)
+
+        Returns
+        -------
+
+          - `dict|list|bytes|None`: decoded JSON, bytes when `raw`, or `None`
+            when the resource does not exist (404)
+
+        Exceptions
+        ----------
+
+          - `GitHubError`: any other failure after `RETRIES` attempts
+        """
+        url = self._url(path,**query)
+        headers = {
+            "Accept": "application/vnd.github.raw" if raw else "application/vnd.github+json",
+            "X-GitHub-Api-Version": API_VERSION,
+            "User-Agent": "eudoxys-archive",
+            }
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        for attempt in range(1,RETRIES+1):
+            request = urllib.request.Request(url,data=data,headers=headers,method=method)
+            try:
+                with urllib.request.urlopen(request,timeout=TIMEOUT) as response:
+                    content = response.read()
+                _logger.debug(f"{method} {url} ok")
+                if raw:
+                    return content
+                return json.loads(content) if content else {}
+            except urllib.error.HTTPError as err:
+                if err.code == 404:
+                    _logger.debug(f"{method} {url} not found")
+                    return None
+                wait = self._wait(err)
+                if wait is not None and attempt < RETRIES:
+                    _logger.debug(f"{method} {url} rate limited; waiting {wait:.0f} s")
+                    time.sleep(wait)
+                    continue
+                if err.code >= 500 and attempt < RETRIES:
+                    time.sleep(2**attempt)
+                    continue
+                message = err.read().decode(errors="replace")[:500]
+                raise GitHubError(f"{method} {url} failed ({err.code}): {message}",err.code) from None
+            except (urllib.error.URLError,OSError) as err:
+                if attempt < RETRIES:
+                    time.sleep(2**attempt)
+                    continue
+                raise GitHubError(f"{method} {url} failed: {err}") from None
+        raise GitHubError(f"{method} {url} failed") # pragma: no cover
+
+    @staticmethod
+    def _wait(err:urllib.error.HTTPError) -> float|None:
+        """@private Seconds to wait before retrying a rate-limited request"""
+        if err.code not in (403,429):
+            return None
+        headers = err.headers or {}
+        if headers.get("Retry-After"):
+            wait = float(headers["Retry-After"])
+        elif headers.get("X-RateLimit-Remaining") == "0" and headers.get("X-RateLimit-Reset"):
+            wait = float(headers["X-RateLimit-Reset"]) - time.time() + 1
+        else:
+            return None
+        return max(wait,1.0) if wait <= MAX_WAIT else None
+
+    # reading
+
+    def get(self,path:str,branch:str|None=None) -> bytes|None:
+        """Read a file
+
+        Arguments
+        ---------
+
+          - `path`: file path in the repository
+
+          - `branch`: branch, tag or commit (default: the default branch)
+
+        Returns
+        -------
+
+          - `bytes|None`: file contents, or `None` if it does not exist
+        """
+        return self.request("GET","contents/"+urllib.parse.quote(path),raw=True,ref=branch)
+
+    def exists(self,path:str,branch:str|None=None) -> bool:
+        """Test whether a file exists, without downloading it
+
+        Arguments
+        ---------
+
+          - `path`: file path in the repository
+
+          - `branch`: branch, tag or commit (default: the default branch)
+
+        Returns
+        -------
+
+          - `bool`: `True` if `path` is a file in the branch
+        """
+        folder,_,name = path.rpartition("/")
+        return name in self._folder(folder,branch or DEFAULT_BRANCH)
+
+    def _folder(self,folder:str,ref:str) -> dict[str,str]:
+        """@private Blob SHA of the files directly in a folder, by name (cached per ref)"""
+        key = (ref,folder)
+        if key not in self._trees:
+            tree = self._tree_sha(folder,ref)
+            entries = {}
+            if tree is not None:
+                result = self.request("GET",f"git/trees/{tree}")
+                entries = {x["path"]:x["sha"] for x in result["tree"] if x["type"] == "blob"}
+            self._trees[key] = entries
+        return self._trees[key]
+
+    def files(self,folder:str,branch:str|None=None) -> dict[str,str]:
+        """List the files directly in a folder (not in its subfolders)
+
+        Arguments
+        ---------
+
+          - `folder`: folder path in the repository (`""` for the root)
+
+          - `branch`: branch or commit SHA (default: the default branch)
+
+        Returns
+        -------
+
+          - `dict[str,str]`: blob SHA of each file, by path from the
+            repository root; empty if the folder does not exist
+        """
+        folder = folder.strip("/")
+        prefix = folder + "/" if folder else ""
+        return {prefix+x:y for x,y in self._folder(folder,branch or DEFAULT_BRANCH).items()}
+
+    def head(self,branch:str=DEFAULT_BRANCH) -> str|None:
+        """Get the commit SHA of a branch
+
+        Returns
+        -------
+
+          - `str|None`: commit SHA, or `None` if the branch does not exist
+        """
+        ref = self.request("GET",f"git/ref/heads/{urllib.parse.quote(branch)}")
+        return ref["object"]["sha"] if ref else None
+
+    def _commit(self,ref:str) -> str:
+        """@private Commit SHA of a branch name or commit SHA"""
+        if re.fullmatch(r"[0-9a-f]{40}",ref):
+            return ref
+        commit = self.head(ref)
+        if commit is None:
+            raise GitHubError(f"branch {ref} not found in {self.owner}/{self.name}",404)
+        return commit
+
+    def _tree_sha(self,folder:str,ref:str) -> str|None:
+        """@private SHA of the tree of a folder at a branch or commit, by walking from the root"""
+        commit = self._commit(ref)
+        parts = [x for x in folder.split("/") if x]
+        key = (commit,"")
+        if key not in self._shas:
+            self._shas[key] = self.request("GET",f"git/commits/{commit}")["tree"]["sha"]
+        tree = self._shas[key]
+        for n,part in enumerate(parts,1):
+            key = (commit,"/".join(parts[:n]))
+            if key not in self._shas:
+                result = self.request("GET",f"git/trees/{tree}")
+                for entry in result["tree"]:
+                    if entry["type"] == "tree":
+                        self._shas[(commit,"/".join(parts[:n-1]+[entry["path"]]))] = entry["sha"]
+                if key not in self._shas:
+                    return None
+            tree = self._shas[key]
+        return tree
+
+    def list_files(self,folder:str,branch:str|None=None) -> dict[str,str]:
+        """List every file below a folder
+
+        Arguments
+        ---------
+
+          - `folder`: folder path in the repository (`""` for the root)
+
+          - `branch`: branch or commit SHA (default: the default branch)
+
+        Returns
+        -------
+
+          - `dict[str,str]`: blob SHA of each file, by path from the
+            repository root; empty if the folder does not exist
+
+        Exceptions
+        ----------
+
+          - `GitHubError`: GitHub truncated the listing
+        """
+        folder = folder.strip("/")
+        tree = self._tree_sha(folder,branch or DEFAULT_BRANCH)
+        if tree is None:
+            return {}
+        result = self.request("GET",f"git/trees/{tree}",recursive=1)
+        if result.get("truncated"):
+            raise GitHubError(f"listing of {folder} is truncated; list a subfolder")
+        prefix = folder + "/" if folder else ""
+        return {prefix+x["path"]:x["sha"] for x in result["tree"] if x["type"] == "blob"}
+
+    # writing
+
+    def branch(self,name:str,start:str=DEFAULT_BRANCH) -> str:
+        """Create a branch if it does not exist
+
+        Arguments
+        ---------
+
+          - `name`: branch to create
+
+          - `start`: branch it starts from
+
+        Returns
+        -------
+
+          - `str`: commit SHA of the branch head
+        """
+        sha = self.head(name)
+        if sha is not None:
+            return sha
+        sha = self.head(start)
+        if sha is None:
+            raise GitHubError(f"branch {start} not found in {self.owner}/{self.name}",404)
+        self.request("POST","git/refs",{"ref":f"refs/heads/{name}","sha":sha})
+        _logger.debug(f"created branch {name} at {sha}")
+        return sha
+
+    def push(self,
+            files:dict[str,bytes],
+            branch:str,
+            message:str,
+            start:str=DEFAULT_BRANCH,
+            ) -> str|None:
+        """Add or replace files in one commit, never deleting any
+
+        Arguments
+        ---------
+
+          - `files`: contents of each file, by path in the repository
+
+          - `branch`: branch to commit to (created from `start` if needed)
+
+          - `message`: commit message
+
+          - `start`: branch a new `branch` starts from
+
+        Returns
+        -------
+
+          - `str|None`: SHA of the new commit, or `None` if every file was
+            already in the branch with the same contents (nothing pushed)
+
+        The tree of the commit is built on the branch head's tree with only
+        the files given, so every other file in the branch is kept
+        (`DESIGN.md` decision 8). If the branch moves while pushing, the
+        commit is rebuilt on the new head (up to `RETRIES` times).
+        """
+        assert isinstance(files,dict), "files must be a dict of path:bytes"
+        assert isinstance(message,str) and message, "message must be a non-empty string"
+        self.branch(branch,start)
+        shas = {path:blob_sha(data) for path,data in files.items()}
+        uploaded = set()
+        for _ in range(RETRIES):
+            head = self.head(branch)
+            base = self.request("GET",f"git/commits/{head}")["tree"]["sha"]
+            remote = self._remote_shas(list(shas),head)
+            changed = {x:y for x,y in shas.items() if remote.get(x) != y}
+            if not changed:
+                _logger.debug(f"push to {branch}: no changes")
+                return None
+            for path,sha in changed.items():
+                if sha not in uploaded:
+                    result = self.request("POST","git/blobs",{
+                        "content":base64.b64encode(files[path]).decode(),
+                        "encoding":"base64",
+                        })
+                    if result["sha"] != sha:
+                        raise GitHubError(f"blob of {path} stored as {result['sha']}, expected {sha}")
+                    uploaded.add(sha)
+            tree = self.request("POST","git/trees",{
+                "base_tree":base,
+                "tree":[{"path":x,"mode":"100644","type":"blob","sha":y} for x,y in sorted(changed.items())],
+                })["sha"]
+            commit = self.request("POST","git/commits",{
+                "message":message,"tree":tree,"parents":[head]})["sha"]
+            try:
+                self.request("PATCH",f"git/refs/heads/{urllib.parse.quote(branch)}",
+                    {"sha":commit,"force":False})
+            except GitHubError as err:
+                if err.status == 422: # branch moved: rebuild on the new head
+                    _logger.debug(f"push to {branch}: head moved, retrying")
+                    self._trees.clear()
+                    continue
+                raise
+            self._trees.clear()
+            _logger.debug(f"pushed {len(changed)} files to {branch} in {commit}")
+            return commit
+        raise GitHubError(f"push to {branch} failed: branch keeps moving")
+
+    def _remote_shas(self,paths:list[str],head:str) -> dict[str,str]:
+        """@private Blob SHA of the files at a commit, listing each
+        top-three-level folder (e.g. `archive/weather/NV`) once"""
+        result = {}
+        for prefix in sorted({"/".join(x.split("/")[:3]) if x.count("/") >= 3
+                else x.rpartition("/")[0] for x in paths}):
+            if prefix.count("/") >= 2:
+                result.update(self.list_files(prefix,head))
+            else:
+                result.update(self.files(prefix,head))
+        return result

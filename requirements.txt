@@ -1,4 +1,8 @@
-# The Arras Energy GridLAB-D engine (the mymodule module uses its model,
-# modules, classes, runner, exceptions, exit codes, and core helpers); the
-# standard library otherwise
-arras @ git+https://github.com/arras-energy/arras
+# third-party packages (unpinned unless a pin is needed)
+pandas
+
+# sibling Eudoxys packages
+cache @ git+https://github.com/eudoxys/cache
+fips @ git+https://github.com/eudoxys/fips
+loads @ git+https://github.com/eudoxys/loads
+weather @ git+https://github.com/eudoxys/weather

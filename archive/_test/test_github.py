@@ -1,0 +1,134 @@
+"""Fast tests of `archive.github` against the fake GitHub API (`conftest.py`)"""
+
+import pytest
+
+from archive import github as ghapi
+from archive.github import Repo, GitHubError, blob_sha
+
+def test_blob_sha():
+    """Blob SHAs are git's"""
+    assert blob_sha(b"") == "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    assert blob_sha(b"hello\n") == "ce013625030ba8dba906f756967f9e9ca394464a"
+
+def test_token(tmp_path,monkeypatch):
+    """The token comes from the environment, else from the token file"""
+    monkeypatch.setenv(ghapi.TOKEN_ENV,"from-env")
+    assert ghapi.get_token() == "from-env"
+    monkeypatch.delenv(ghapi.TOKEN_ENV)
+    monkeypatch.setenv("HOME",str(tmp_path))
+    assert ghapi.get_token() is None
+    (tmp_path/".github").mkdir()
+    (tmp_path/".github"/"token").write_text("from-file\n")
+    assert ghapi.get_token() == "from-file"
+    assert Repo().authenticated
+
+def test_read(github): # pylint: disable=redefined-outer-name
+    """Files are read, tested and listed through the API"""
+    github.repo().seed({"archive/weather/NV/Clark/W_2020.csv.gz":b"data",
+        "archive/weather/NV/Clark/W_2021.csv.gz":b"more","archive/clusters.csv":b"x"})
+    repo = Repo()
+    assert repo.get("archive/weather/NV/Clark/W_2020.csv.gz") == b"data"
+    assert repo.get("archive/weather/NV/Clark/missing.csv.gz") is None
+    assert repo.exists("archive/weather/NV/Clark/W_2021.csv.gz")
+    assert not repo.exists("archive/weather/NV/Clark/W_1999.csv.gz")
+    assert not repo.exists("archive/weather/NY/Albany/W_2020.csv.gz")
+    found = repo.list_files("archive/weather")
+    assert found == {"archive/weather/NV/Clark/W_2020.csv.gz":blob_sha(b"data"),
+        "archive/weather/NV/Clark/W_2021.csv.gz":blob_sha(b"more")}
+    assert repo.list_files("archive/nothing") == {}
+    assert repo.files("archive") == {"archive/clusters.csv":blob_sha(b"x")}
+    assert repo.head("nope") is None
+    with pytest.raises(GitHubError,match="not found"):
+        repo.list_files("archive","nope")
+
+def test_headers(github): # pylint: disable=redefined-outer-name
+    """Requests go to the API with the token; raw reads ask for the raw media type"""
+    Repo().get("README.md")
+    method,path,auth,accept = github.requests[-1]
+    assert (method,path) == ("GET","/repos/eudoxys/archive/contents/README.md")
+    assert auth == "Bearer test-token" and accept == "application/vnd.github.raw"
+    Repo(token="").get("README.md")
+    assert github.requests[-1][2] is None
+
+def test_push_keeps_other_files(github): # pylint: disable=redefined-outer-name
+    """A push adds and replaces files and never deletes any"""
+    fake = github.repo()
+    fake.seed({"archive/weather/NV/Clark/W_2020.csv.gz":b"old","archive/loads/NV/Clark/R.csv.gz":b"r"})
+    repo = Repo()
+    commit = repo.push({"archive/weather/NV/Clark/W_2020.csv.gz":b"new",
+        "archive/weather/NV/Washoe/W_2020.csv.gz":b"w"},"archive-update","Update weather NV")
+    assert commit and fake.refs["archive-update"] == commit
+    files = fake.files("archive-update")
+    assert files["archive/weather/NV/Clark/W_2020.csv.gz"] == b"new"
+    assert files["archive/weather/NV/Washoe/W_2020.csv.gz"] == b"w"
+    assert files["archive/loads/NV/Clark/R.csv.gz"] == b"r"
+    assert files["README.md"] == b"archive\n"
+    assert fake.files("main")["archive/weather/NV/Clark/W_2020.csv.gz"] == b"old"
+    assert fake.objects[commit][1]["message"] == "Update weather NV"
+
+def test_push_unchanged(github): # pylint: disable=redefined-outer-name
+    """Unchanged files are not uploaded and make no commit"""
+    github.repo().seed({"archive/weather/NV/Clark/W_2020.csv.gz":b"same"})
+    repo = Repo()
+    assert repo.push({"archive/weather/NV/Clark/W_2020.csv.gz":b"same"},"main","no-op") is None
+    assert not [x for x in github.requests if x[1].endswith("/git/blobs")]
+
+def test_push_package_and_root_files(github): # pylint: disable=redefined-outer-name
+    """Files at any depth are pushed"""
+    fake = github.repo()
+    Repo().push({"archive/loads/industry.csv.gz":b"i","top.txt":b"t"},"b","m")
+    assert fake.files("b")["archive/loads/industry.csv.gz"] == b"i"
+    assert fake.files("b")["top.txt"] == b"t"
+
+def test_push_race(github): # pylint: disable=redefined-outer-name
+    """A push that loses a race is rebuilt on the new head, keeping both"""
+    fake = github.repo()
+    github.race = 1
+    commit = Repo().push({"a/b/c/d.txt":b"d"},"main","m")
+    files = fake.files("main")
+    assert fake.refs["main"] == commit and files["a/b/c/d.txt"] == b"d" and files["race/0.txt"] == b"other"
+    github.race = 99
+    with pytest.raises(GitHubError,match="keeps moving"):
+        Repo().push({"a/b/c/e.txt":b"e"},"main","m")
+
+def test_retries(github): # pylint: disable=redefined-outer-name
+    """Server errors and rate limits are retried; other errors raise"""
+    github.fail = [(500,{}),(403,{"X-RateLimit-Remaining":"0","X-RateLimit-Reset":"0"}),(429,{"Retry-After":"1"})]
+    assert Repo().get("README.md") == b"archive\n"
+    github.fail = [(401,{})]
+    with pytest.raises(GitHubError) as err:
+        Repo().get("README.md")
+    assert err.value.status == 401
+    github.fail = [(403,{"Retry-After":str(ghapi.MAX_WAIT+1)})]
+    with pytest.raises(GitHubError):
+        Repo().get("README.md")
+
+def test_network_error(monkeypatch):
+    """Network errors are retried, then raise"""
+    monkeypatch.setattr(ghapi.time,"sleep",lambda *x:None)
+    monkeypatch.setenv("NO_PROXY","127.0.0.1")
+    with pytest.raises(GitHubError):
+        Repo(api="http://127.0.0.1:9").get("x")
+
+def test_truncated(github): # pylint: disable=redefined-outer-name
+    """A truncated listing raises instead of returning part of a folder"""
+    github.repo().seed({"archive/weather/NV/Clark/W_2020.csv.gz":b"x"})
+    github.truncate = True
+    with pytest.raises(GitHubError,match="truncated"):
+        Repo().list_files("archive/weather")
+
+def test_branch(github): # pylint: disable=redefined-outer-name
+    """Branches are created from main once"""
+    repo = Repo()
+    sha = repo.branch("x")
+    assert sha == repo.head("main") == repo.branch("x")
+    with pytest.raises(GitHubError):
+        repo.branch("y","nope")
+
+@pytest.mark.network
+def test_wecc_through_api():
+    """A eudoxys/wecc weather file is read and listed through the real API"""
+    repo = Repo("eudoxys","wecc")
+    data = repo.get("wecc/weather/NV/Clark/W_2020.csv.gz")
+    assert data[:2] == b"\x1f\x8b"
+    assert repo.list_files("wecc/weather/NV")["wecc/weather/NV/Clark/W_2020.csv.gz"] == blob_sha(data)
