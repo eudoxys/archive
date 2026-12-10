@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+dependencies = {file=["requirements.txt"]}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["mymodule*"]
+
+[project]
+name = "arras-mymodule"
+version = "0.0.0"
+description = "Arras Energy GridLAB-D mymodule module"
+authors = [
+    {name = "David P. Chassin <dchassin@eudoxys.com>"},
+    ]
+maintainers = [
+    {name = "David P. Chassin <dchassin@eudoxys.com>"},
+    ]
+readme = "README.md"
+requires-python = "== 3.12.*"
+keywords = ["github","python","arras","gridlabd","mymodule"]
+license = "MIT"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    ]
+dynamic=["dependencies"]
+
+[project.urls]
+Homepage = "https://github.com/arras-energy/arras-mymodule"
+Documentation = "https://arras-energy.github.io/arras-mymodule"
+Repository = "https://github.com/arras-energy/arras-mymodule.git"
+Issues = "https://github.com/arras-energy/arras-mymodule/issues"
+
+# the gridlabd mymodule module (see arras.model.MODULE_ENTRY_POINTS)
+[project.entry-points."arras.modules"]
+mymodule = "mymodule:load"
+
+[tool.pytest.ini_options]
+testpaths = ["src/mymodule/_test"]
+
+# Test coverage (CI runs `pytest --cov`; needs pytest-cov)
+[tool.coverage.run]
+source_pkgs = ["mymodule"]
+omit = ["*/mymodule/_test/*", "*/mymodule/_validate/*"]
+branch = true
+relative_files = true
+
+[tool.coverage.paths]
+# CI installs non-editable: report site-packages files as the source tree
+source = ["src/mymodule/","*/site-packages/mymodule/"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+precision = 1

@@ -1,0 +1,20 @@
+// TEMPLATE: an example autotest. Replace with the autotests ported from
+// gridlabd's module/mymodule/autotest/, and list the changes in README.md.
+clock {
+    timezone "UTC";
+    starttime "2020-01-01 00:00:00";
+    stoptime "2020-01-01 03:00:00";
+}
+module mymodule;
+module assert;
+object myclass {
+    name "c1";
+    step 1 W;
+    interval 3600 s;
+    object assert {
+        target "value";
+        relation "inside";
+        lower 0;
+        upper 3;
+    };
+}

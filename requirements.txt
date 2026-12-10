@@ -1,0 +1,4 @@
+# The Arras Energy GridLAB-D engine (the mymodule module uses its model,
+# modules, classes, runner, exceptions, exit codes, and core helpers); the
+# standard library otherwise
+arras @ git+https://github.com/arras-energy/arras

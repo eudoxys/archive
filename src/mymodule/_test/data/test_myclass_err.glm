@@ -1,0 +1,12 @@
+// TEMPLATE: an example autotest that must fail. Replace with the _err
+// autotests ported from gridlabd's module/mymodule/autotest/.
+clock {
+    timezone "UTC";
+    starttime "2020-01-01 00:00:00";
+    stoptime "2020-01-01 03:00:00";
+}
+module mymodule;
+object myclass {
+    name "c1";
+    interval -60 s;
+}
