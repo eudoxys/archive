@@ -426,6 +426,155 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                     f"{failed} failed, commit {commit}")
     return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","commit"])
 
+CACHE_FILES = {
+    "weather": r"W_(?P<year>\d{4})\.csv\.gz",
+    "loads": r"(?:(?:R|C|T_elec_1h_training)\.csv\.gz|Estimate_(?P<year>\d{4})\.csv\.gz)",
+    }
+"""County files of the `cache` folder that `upload()` archives, by kind, as
+regular expressions on the file name (`DESIGN.md` decisions 4 and 5); the
+reference load files are of `REFERENCE_YEAR`"""
+
+REFERENCE_YEAR = 2018
+"""Year of the reference load files (`R`, `C`, `T_elec_1h_training`)"""
+
+def cachedir() -> str:
+    """Get the local `cache` folder
+
+    Returns
+    -------
+
+      - `str`: `cache.Cache.CACHEDIR` (set `ARCHIVE_CACHEDIR` in tests, or
+        pass `-C|--cachedir` to `archive upload`)
+    """
+    from cache import Cache # pylint: disable=import-outside-toplevel
+    return Cache.CACHEDIR
+
+def cache_files( # pylint: disable=too-many-locals
+        interconnection:str|None=None,
+        states:list[str]|None=None,
+        years:list[int]|None=None,
+        kinds:list[str]|None=None,
+        folder:str|None=None,
+        ) -> dict[str,str]:
+    """Find the archivable files in the local `cache` folder
+
+    Arguments
+    ---------
+
+      - `interconnection`: only the states of this interconnection
+
+      - `states`: only these states (default every state found)
+
+      - `years`: only these years (default every year found)
+
+      - `kinds`: only these kinds (default `KINDS`)
+
+      - `folder`: `cache` folder (default `cachedir()`)
+
+    Returns
+    -------
+
+      - `dict[str,str]`: local path of each file, by its path in the
+        repository (`archive/{kind}/ST/COUNTY/NAME`)
+
+    The `cache` folder holds `{kind}/{version}/ST/COUNTY/NAME`. When a file
+    is in several cache versions, the highest version is used. Only the
+    county files of `CACHE_FILES` of states and counties in the archive are
+    returned; raw building type files, state files, and other years are
+    left out.
+    """
+    folder = folder or cachedir()
+    kinds = kinds or KINDS
+    for kind in kinds:
+        if kind not in KINDS:
+            raise ValueError(f"{kind=} is not valid (valid kinds are {', '.join(KINDS)})")
+    selected = set(_select_states(interconnection,states))
+    result = {}
+    for kind in kinds:
+        top = os.path.join(folder,kind)
+        versions = sorted((int(x) for x in os.listdir(top) if x.isdigit()),reverse=True) \
+            if os.path.isdir(top) else []
+        for version in versions:
+            base = os.path.join(top,str(version))
+            for state in sorted(x for x in os.listdir(base) if x in selected):
+                counties = {x.replace(" ","_") for x in regions.counties(state)}
+                for county in sorted(os.listdir(os.path.join(base,state))):
+                    path = os.path.join(base,state,county)
+                    if county not in counties or not os.path.isdir(path):
+                        continue
+                    for name in sorted(os.listdir(path)):
+                        match = re.fullmatch(CACHE_FILES[kind],name)
+                        if not match:
+                            continue
+                        year = int(match["year"]) if match["year"] else REFERENCE_YEAR
+                        if years and year not in years:
+                            continue
+                        result.setdefault(f"{ROOT}/{kind}/{state}/{county}/{name}",os.path.join(path,name))
+    return dict(sorted(result.items()))
+
+def upload( # pylint: disable=too-many-arguments,too-many-locals
+        interconnection:str|None=None,
+        states:list[str]|None=None,
+        years:list[int]|None=None,
+        kinds:list[str]|None=None,
+        branch:str=DEFAULT_BRANCH,
+        folder:str|None=None,
+        repo:Repo|None=None,
+        dry_run:bool=False,
+        ) -> pd.DataFrame:
+    """Upload local `cache` data to the archive, one commit per kind and state
+
+    Arguments
+    ---------
+
+      - `interconnection`, `states`, `years`, `kinds`: selection (default
+        everything found in the cache; see `cache_files()`)
+
+      - `branch`: branch to commit to (created from `main` if needed)
+
+      - `folder`: `cache` folder (default `cachedir()`)
+
+      - `repo`: archive repository (default `Repo()`)
+
+      - `dry_run`: check the files and report what would be uploaded
+        without uploading
+
+    Returns
+    -------
+
+      - `pandas.DataFrame`: one row per kind and state with the columns
+        `group`, `files` (files found), `invalid` (files that break their
+        contract and are not uploaded), and `commit` (SHA, `None` when
+        nothing changed or `dry_run`)
+
+    Every file is checked with `archive._validate.contracts.check` before
+    it is uploaded; files already in the branch with the same contents are
+    not uploaded, and no file is deleted (`DESIGN.md` decision 8).
+    """
+    from archive._validate.contracts import check # pylint: disable=import-outside-toplevel
+    repo = repo or Repo()
+    rows = []
+    for group,files in _groups(cache_files(interconnection,states,years,kinds,folder)).items():
+        contents = {}
+        invalid = 0
+        for path,name in files.items():
+            _logger.info(f"reading {name}")
+            with open(name,"rb") as fh:
+                data = fh.read()
+            try:
+                check(path,data)
+            except ValueError as err:
+                invalid += 1
+                _logger.warning(f"not uploading {name}: {err}")
+                continue
+            contents[path] = data
+        commit = None
+        if contents and not dry_run:
+            commit = repo.push(contents,branch,f"Upload {group} from cache")
+        rows.append([group,len(files),invalid,commit])
+        _logger.info(f"{group}: {len(files)} files, {invalid} invalid, commit {commit}")
+    return pd.DataFrame(rows,columns=["group","files","invalid","commit"])
+
 def blob(path:str) -> str:
     """Get the git blob SHA of a local file
 

@@ -10,6 +10,7 @@ Syntax
     archive loads ST YEAR [-r|--refresh] [-q|--quiet] [-f|--folder FOLDER]
     archive clusters IC [-K K] [-r|--refresh] [--output FILE]
     archive push [PATH ...] [-f|--folder FOLDER] [-b BRANCH] [-m MESSAGE] [-n|--dry-run]
+    archive upload [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-C CACHEDIR] [-n|--dry-run]
     archive import [-i IC] [-s ST ...] [-k KIND ...] [-b BRANCH] [--no-package-files] [-n|--dry-run]
     archive update [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-r] [-f FOLDER] [-n|--dry-run]
     archive get PACKAGE/PATH [-b BRANCH] [-o FILE]
@@ -41,6 +42,13 @@ Positional arguments
       GitHub API, one commit per kind and state, never deleting a file
       (see `archive.remote.push`)
 
+    - `upload`: upload the weather and load files found in the local `cache`
+      folder (`CACHEDIR/{kind}/{version}/ST/COUNTY/NAME`, latest version) to
+      a branch of the archive through the GitHub API, for the selected
+      states, years and kinds, or everything found when none are given;
+      each file is checked against its contract first, and files that
+      break it are reported and not uploaded (see `archive.remote.upload`)
+
     - `import`: copy the archived files of `eudoxys/wecc` to a branch of the
       archive through the GitHub API (see `archive.remote.copy`)
 
@@ -54,6 +62,9 @@ Optional arguments
 
   - `-b|--branch BRANCH`: branch read (`status`, `get`; default `main`) or
     written (`push`, `import`, `update`; default `archive-update`)
+
+  - `-C|--cachedir CACHEDIR`: `cache` folder `upload` reads (default the
+    `cache` package folder)
 
   - `-d|--debug`: show the traceback of an exception (and log the traceback
     of each county that fails to build) with debug logging, including every

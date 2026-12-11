@@ -63,16 +63,19 @@ def _verbose(level:int=logging.INFO):
         module = importlib.import_module(f"archive.{name}")
         logging.getLogger(module.__file__).setLevel(level)
 
-def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|None=None):
+def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|None=None,
+        found:bool=False):
     """@private Options that select interconnection, states, years and kinds"""
     parser.add_argument("-i","--interconnection",metavar="IC",help="WECC, EAST (EASTERN), or ERCOT (TEXAS)")
     parser.add_argument("-s","--state",action="append",type=str.upper,dest="states",metavar="ST",
         help="state abbreviation (repeat for several)")
     if years:
         parser.add_argument("-y","--year",action="append",type=int,dest="years",metavar="YEAR",
-            help="data year (repeat for several; default 2018 to last year)")
+            help="data year (repeat for several; default "
+                + ("every year found)" if found else "2018 to last year)"))
     parser.add_argument("-k","--kind",action="append",choices=["weather","loads"],dest="kinds",metavar="KIND",
-        help=f"data kind (repeat for several; default {', '.join(kinds or ['weather','loads'])})")
+        help="data kind (repeat for several; default "
+            + ("every kind found)" if found else f"{', '.join(kinds or ['weather','loads'])})"))
 
 def _branch(parser:argparse.ArgumentParser,default:str):
     """@private Branch option"""
@@ -138,6 +141,14 @@ def parser() -> argparse.ArgumentParser:
     _branch(sub,DEFAULT_BRANCH)
     sub.add_argument("-m","--message",help="commit message (default 'Update KIND ST')")
     sub.add_argument("-n","--dry-run",action="store_true",help="list what would be uploaded")
+
+    sub = commands.add_parser("upload",parents=[common],help="upload local cache data to the archive",
+        description="Upload the weather and load files of the local cache folder through the GitHub API "
+            "(all states, years and kinds found unless selected; one commit per kind and state; never deletes)")
+    _selection(sub,found=True)
+    _branch(sub,DEFAULT_BRANCH)
+    sub.add_argument("-C","--cachedir",help="cache folder (default the cache package folder)")
+    sub.add_argument("-n","--dry-run",action="store_true",help="check and count what would be uploaded")
 
     sub = commands.add_parser("import",parents=[common],help="copy files from eudoxys/wecc",
         description="Copy the archived files of eudoxys/wecc into the archive through the GitHub API")
@@ -287,6 +298,12 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             data = remote.push(args.folder,args.paths,args.branch,args.message,dry_run=args.dry_run)
             print(data.to_string(index=False) if len(data) else "no files to push")
             return 0
+
+        case "upload":
+            data = remote.upload(args.interconnection,args.states,args.years,args.kinds,
+                args.branch,args.cachedir,dry_run=args.dry_run)
+            print(data.to_string(index=False) if len(data) else "no cache files to upload")
+            return 1 if data.invalid.sum() else 0
 
         case "import":
             data = remote.copy(args.interconnection,args.states,args.kinds,args.branch,

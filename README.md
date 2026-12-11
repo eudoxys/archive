@@ -85,6 +85,12 @@ Add `-v` (`--verbose`) to any command to see each file as it is listed,
 read, built, uploaded, and committed. Errors print one line,
 `ERROR [archive]: MESSAGE`; add `-d` (`--debug`) to see the traceback.
 
+Upload what is already in your local `cache` folder (e.g., after running
+other Eudoxys packages), for one state, year and kind, or everything found:
+
+    archive upload -s NV -y 2025 -k weather
+    archive upload
+
 The *Update archive* workflow does this monthly for the weather of the last
 complete year. Seed the WECC states from `eudoxys/wecc` with
 
