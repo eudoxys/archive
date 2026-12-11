@@ -544,8 +544,10 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
 
       - `pandas.DataFrame`: one row per kind and state with the columns
         `group`, `files` (files found), `invalid` (files that break their
-        contract and are not uploaded), and `commit` (SHA, `None` when
-        nothing changed or `dry_run`)
+        contract, e.g., a gzip CRC check failure, and are not uploaded),
+        `commit` (SHA, `None` when nothing changed or `dry_run`), and
+        `errors` (one message per invalid file, naming the local file and
+        what is wrong with it)
 
     Every file is checked with `archive._validate.contracts.check` before
     it is uploaded; files already in the branch with the same contents are
@@ -556,7 +558,7 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
     rows = []
     for group,files in _groups(cache_files(interconnection,states,years,kinds,folder)).items():
         contents = {}
-        invalid = 0
+        errors = []
         for path,name in files.items():
             _logger.info(f"reading {name}")
             with open(name,"rb") as fh:
@@ -564,16 +566,17 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
             try:
                 check(path,data)
             except ValueError as err:
-                invalid += 1
-                _logger.warning(f"not uploading {name}: {err}")
+                errors.append(f"{name}: {err}")
+                _logger.info(f"not uploading {name}: {err}")
                 continue
             contents[path] = data
+        invalid = len(errors)
         commit = None
         if contents and not dry_run:
             commit = repo.push(contents,branch,f"Upload {group} from cache")
-        rows.append([group,len(files),invalid,commit])
+        rows.append([group,len(files),invalid,commit,errors])
         _logger.info(f"{group}: {len(files)} files, {invalid} invalid, commit {commit}")
-    return pd.DataFrame(rows,columns=["group","files","invalid","commit"])
+    return pd.DataFrame(rows,columns=["group","files","invalid","commit","errors"])
 
 def blob(path:str) -> str:
     """Get the git blob SHA of a local file

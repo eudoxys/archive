@@ -85,7 +85,8 @@ files not archived) and their upload (invalid files skipped), importing selected
 test_validate.py
 ----------------
 
-`archive._validate`: file contracts (good and bad files of every kind),
+`archive._validate`: file contracts (good and bad files of every kind,
+damaged gzip files named in the error),
 local, branch and pull request checks, paged pull request listings, and
 rejection of deleted data files:
 

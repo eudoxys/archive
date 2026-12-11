@@ -221,3 +221,23 @@ def test_cli_errors(setup,capsys,monkeypatch):
     monkeypatch.setattr(loads,"_estimate",bad)
     assert main(["loads","NV",str(YEAR),"-q"]) == 1
     assert "ERROR [archive]: NV Clark 2020: build failed" in capsys.readouterr().err
+
+def test_damaged_cache_file(tmp_path,monkeypatch):
+    """A damaged gzip file in the loads cache is named in the error"""
+    from cache import Cache # pylint: disable=import-outside-toplevel
+    monkeypatch.setattr(Cache,"CACHEDIR",str(tmp_path))
+    folder = tmp_path/"loads"/"0"/"NV"/"Clark"
+    folder.mkdir(parents=True)
+    good = gzip.compress(b"timestamp,elec_total_MW\n",mtime=0)
+    for name in loads.REFERENCE_FILES:
+        (folder/name).write_bytes(good[:-8] + bytes(4) + good[-4:])
+    import sys,types # pylint: disable=import-outside-toplevel,multiple-imports
+    for name,attrs in {"loads.resstock":["RESstock"],"loads.comstock":["COMstock"],
+            "loads.residential":["Residential"],"loads.commercial":["Commercial"],"loads.total":["Total"]}.items():
+        module = types.ModuleType(name)
+        for attr in attrs:
+            stub = type(attr,(),{"BUILDING_TYPES":[],"__init__":lambda self,*a,**k:None})
+            setattr(module,attr,stub)
+        monkeypatch.setitem(sys.modules,name,module)
+    with pytest.raises(RuntimeError,match=r"NV/Clark/R\.csv\.gz is a damaged gzip file \(CRC check failed"):
+        loads._reference("NV","Clark") # pylint: disable=protected-access

@@ -157,6 +157,7 @@ import io
 import sys
 import glob
 import gzip
+import zlib
 import functools
 import logging
 import datetime as dt
@@ -383,8 +384,11 @@ def _reference(state:str,county:str,refresh:bool=False) -> dict[str,bytes]:
         path = _cachefile(state,county,name)
         if path is None:
             raise RuntimeError(f"loads did not produce {name}")
-        with gzip.open(path,"rb") as fh:
-            result[name] = fh.read()
+        try:
+            with gzip.open(path,"rb") as fh:
+                result[name] = fh.read()
+        except (OSError,EOFError,zlib.error) as err: # CRC check failed, truncated, corrupt
+            raise RuntimeError(f"{path} is a damaged gzip file ({err})") from None
     return result
 
 def _estimate(state:str,county:str,year:int,harmonic:list[int],refresh:bool=False) -> pd.DataFrame: # pylint: disable=unused-argument

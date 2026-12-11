@@ -209,3 +209,16 @@ def test_upload_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-n
     assert main(["upload","-C",str(cachedir),"-s","RI","-k","weather","-n"]) == 1
     assert main(["upload","-C",str(cachedir/"empty")]) == 0
     assert "no cache files to upload" in capsys.readouterr().out
+
+def test_upload_damaged(github,cachedir,capsys): # pylint: disable=redefined-outer-name,unused-argument
+    """A cache file that fails its gzip CRC check is named in the error and not uploaded"""
+    from archive.cli import main # pylint: disable=import-outside-toplevel
+    good = _weather_gz(2020)
+    bad = cachedir/"weather"/"1"/"NV"/"Clark"/"W_2020.csv.gz"
+    bad.write_bytes(good[:-8] + bytes(4) + good[-4:])
+    data = remote.upload(states=["NV"],folder=str(cachedir))
+    assert data.invalid.tolist() == [1] and data.commit.isna().all()
+    assert data.errors[0][0].startswith(f"{bad}: archive/weather/NV/Clark/W_2020.csv.gz is a damaged gzip file")
+    assert main(["upload","-C",str(cachedir),"-s","NV"]) == 1
+    err = capsys.readouterr().err
+    assert f"ERROR [archive]: {bad}: " in err and "CRC check failed" in err

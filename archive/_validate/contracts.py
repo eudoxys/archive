@@ -19,6 +19,7 @@ under `archive/weather/` or `archive/loads/` is rejected.
 import io
 import re
 import gzip
+import zlib
 
 import pandas as pd
 
@@ -42,8 +43,14 @@ def _frame(path:str,data:bytes) -> pd.DataFrame:
     if path.endswith(".gz"):
         if data[:2] != b"\x1f\x8b":
             raise ValueError(f"{path} is not gzip")
-        data = gzip.decompress(data)
-    return pd.read_csv(io.BytesIO(data),index_col=[0])
+        try:
+            data = gzip.decompress(data)
+        except (OSError,EOFError,zlib.error) as err: # CRC check failed, truncated, corrupt
+            raise ValueError(f"{path} is a damaged gzip file ({err})") from None
+    try:
+        return pd.read_csv(io.BytesIO(data),index_col=[0])
+    except (ValueError,UnicodeDecodeError,pd.errors.ParserError) as err:
+        raise ValueError(f"{path} is not a readable CSV file ({err})") from None
 
 def _check_hours(path:str,data:pd.DataFrame,index:pd.DatetimeIndex):
     """@private Raise unless the frame has exactly the hours of `index`"""

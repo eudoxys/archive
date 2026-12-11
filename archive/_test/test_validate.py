@@ -109,3 +109,21 @@ def test_errors(github,capsys): # pylint: disable=redefined-outer-name,unused-ar
     assert capsys.readouterr().err == "ERROR [validate_files]: pull request 99 not found in eudoxys/archive\n"
     with pytest.raises(ValueError):
         validate_files.main(["--pr","99","--debug"])
+
+def test_damaged_gzip(tmp_path,capsys):
+    """A gzip CRC failure or truncation names the file that failed"""
+    good = _weather(2020)
+    damaged = good[:-8] + bytes(4) + good[-4:] # wrong CRC
+    path = "archive/weather/RI/Kent/W_2020.csv.gz"
+    with pytest.raises(ValueError,match=f"{path} is a damaged gzip file .*CRC check failed"):
+        contracts.check(path,damaged)
+    with pytest.raises(ValueError,match=f"{path} is a damaged gzip file"):
+        contracts.check(path,good[:len(good)//2])
+    folder = tmp_path/"weather"/"RI"/"Kent"
+    folder.mkdir(parents=True)
+    (folder/"W_2020.csv.gz").write_bytes(damaged)
+    (folder/"W_2021.csv.gz").write_bytes(good[:40])
+    assert validate_files.main(["--local",str(folder/"W_2020.csv.gz"),str(folder/"W_2021.csv.gz")]) == 1
+    err = capsys.readouterr().err
+    assert "W_2020.csv.gz is a damaged gzip file (CRC check failed" in err
+    assert "W_2021.csv.gz is a damaged gzip file" in err

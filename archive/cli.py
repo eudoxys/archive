@@ -302,7 +302,9 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
         case "upload":
             data = remote.upload(args.interconnection,args.states,args.years,args.kinds,
                 args.branch,args.cachedir,dry_run=args.dry_run)
-            print(data.to_string(index=False) if len(data) else "no cache files to upload")
+            print(data.drop(columns="errors").to_string(index=False) if len(data) else "no cache files to upload")
+            for error in [x for y in data.errors for x in y]:
+                print(f"ERROR [archive]: {error}",file=sys.stderr)
             return 1 if data.invalid.sum() else 0
 
         case "import":

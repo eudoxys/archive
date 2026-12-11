@@ -28,7 +28,8 @@ Add `-d` (`--debug`) to see the traceback of an error that stops the check.
    `archive/loads/` (`DESIGN.md` decision 8).
 3. Read each added or modified data file at the head and check it with
    `contracts.check`: name, state and county, gzip, columns, one UTC row per
-   hour of its year(s), no missing `elec_total_MW`.
+   hour of its year(s), no missing `elec_total_MW`. A damaged gzip file (CRC check failed,
+   truncated) fails with an error naming the file.
 
 ### Results
 
