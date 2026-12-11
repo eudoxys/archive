@@ -69,6 +69,7 @@ reversed decision in place and note the date.
 | 16 | CI: `validate.yaml` runs pylint, the fast tests, and the manifest check on a sparse checkout without the data; `validate-data.yaml` runs on pull requests that change `archive/weather/**` or `archive/loads/**` and checks the contract (decision 4) of each changed file, read through the API, without checking out the data. |
 | 17 | Planned: an EIA-anchored US estimate (EIA 861M monthly retail sales, as `wecc_estimate.py` does for WECC) and a validation of the county estimates summed to balancing authorities against EIA-930 hourly demand (`archive/_validate/validate_eia930.py`, EIA key in `~/.eia/api_key`). |
 | 18 | Python 3.12 only, because `loads` requires it. |
+| 19 | A push of many files is committed in chunks of at most `CHUNK_FILES` (200) changed files, in path order, each chunk a tree on the branch head, a commit (`MESSAGE (part I of N)`), and a ref update as in decision 8, because GitHub refuses (422 "timed out") trees too large to build in time, as for TX weather 2018–2025. A chunk that still times out is split in half and retried. Chunks already committed stay when a later one fails, and running the command again pushes only the rest (decided 2026-12-11). |
 
 ## Conventions inherited
 
@@ -168,7 +169,8 @@ WECC state. `remote.status(...)` returns one row per required file:
 3. **Check.** Each file passes its contract check before it is written.
 4. **Push.** Upload the new or changed files of a state as blobs, then one
    tree on the branch head, one commit (`Update weather NV 2025`), and a
-   non-forced ref update (decision 8).
+   non-forced ref update (decision 8), in chunks of at most 200 files
+   (decision 19).
 5. **Review.** A pull request from the branch to `main` runs
    `validate-data.yaml` on the changed files.
 

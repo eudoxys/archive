@@ -35,7 +35,8 @@ clustering), `cache` (the reader of this archive).
   API). No `raw.githubusercontent.com` URLs, no clones in code (decision 6).
 - Writes never delete: `Repo.push()` builds trees on the branch head's tree
   with only the given files (decision 8). Never add a code path that sends
-  a full tree or a `sha: null` entry.
+  a full tree or a `sha: null` entry. Pushes are committed in chunks of
+  `github.CHUNK_FILES` files (decision 19); keep each tree that small.
 - Uploads go to a branch (default `archive-update`), not `main` (decision 9).
 - File layout `archive/{package}/{ST}/{COUNTY}/{name}` with spaces in
   county names replaced by underscores; file contracts in

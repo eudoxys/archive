@@ -235,6 +235,7 @@ def push( # pylint: disable=too-many-arguments
         dry_run:bool=False,
         ) -> pd.DataFrame:
     """Upload local data files to the archive, one commit per kind and state
+    and per 200 files
 
     Arguments
     ---------
@@ -547,6 +548,7 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
         dry_run:bool=False,
         ) -> pd.DataFrame:
     """Upload local `cache` data to the archive, one commit per kind and state
+    and per 200 files
 
     Arguments
     ---------

@@ -40,7 +40,8 @@ Positional arguments
       counties and update `archive/clusters.csv` (see `archive.clusters`)
 
     - `push`: upload local files to a branch of the archive through the
-      GitHub API, one commit per kind and state, never deleting a file
+      GitHub API, one commit per kind and state (and per 200 files),
+      never deleting a file
       (see `archive.remote.push`)
 
     - `upload`: upload the weather and load files found in the local `cache`

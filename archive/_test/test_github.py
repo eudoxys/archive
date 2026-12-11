@@ -172,3 +172,58 @@ def test_error_advice(github,tmp_path,monkeypatch): # pylint: disable=redefined-
         Repo().get("README.md")
     monkeypatch.setattr(Repo,"_advice",lambda *a:"")
     assert ghapi.token_source().endswith("token")
+
+def test_push_chunks(github): # pylint: disable=redefined-outer-name
+    """Large pushes are committed in chunks, never deleting, and skip unchanged files"""
+    fake = github.repo()
+    fake.seed({"top.txt":b"t"})
+    files = {f"archive/weather/TX/C{x:03d}/W_2020.csv.gz":str(x).encode() for x in range(7)}
+    commit = Repo().push(files,"b","Update weather TX",chunk=3)
+    assert fake.refs["b"] == commit and all(fake.files("b")[x] == y for x,y in files.items())
+    messages = [fake.objects[x][1]["message"] for x in _history(fake,"b")[:3]]
+    assert messages == [f"Update weather TX (part {x} of 3)" for x in [3,2,1]]
+    assert fake.files("b")["top.txt"] == b"t", "files not pushed are kept"
+    files["archive/weather/TX/C000/W_2020.csv.gz"] = b"new"
+    head = fake.refs["b"]
+    commit = Repo().push(files,"b","Fix TX",chunk=3)
+    assert fake.objects[commit][1]["parents"] == [head] and fake.objects[commit][1]["message"] == "Fix TX"
+    assert Repo().push(files,"b","Again",chunk=3) is None
+
+def test_push_tree_timeout(github): # pylint: disable=redefined-outer-name
+    """A chunk whose tree times out is split in half and retried"""
+    fake = github.repo()
+    github.max_tree = 2
+    files = {f"archive/loads/TX/C{x}/R.csv.gz":str(x).encode() for x in range(5)}
+    Repo().push(files,"b","Update loads TX",chunk=5)
+    assert all(fake.files("b")[x] == y for x,y in files.items())
+    github.max_tree = 0
+    with pytest.raises(GitHubError,match="timed out"):
+        Repo().push({"archive/loads/TX/X/R.csv.gz":b"x"},"b","m")
+
+def test_push_partial_failure(github,monkeypatch): # pylint: disable=redefined-outer-name
+    """A failure after some chunks keeps them and says how to finish"""
+    fake = github.repo()
+    files = {f"archive/weather/TX/C{x}/W_2020.csv.gz":str(x).encode() for x in range(4)}
+    original = Repo._push_chunk # pylint: disable=protected-access
+    calls = []
+    def failing(self,*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise GitHubError("POST https://api.github.com/x failed (500): boom",500)
+        return original(self,*args)
+    monkeypatch.setattr(Repo,"_push_chunk",failing)
+    with pytest.raises(GitHubError,match="1 commits of 2 of 4 changed files were pushed to b"):
+        Repo().push(files,"b","m",chunk=2)
+    assert sum(x in fake.files("b") for x in files) == 2
+    monkeypatch.setattr(Repo,"_push_chunk",original)
+    Repo().push(files,"b","m",chunk=2)
+    assert all(fake.files("b")[x] == y for x,y in files.items())
+
+def _history(fake,branch):
+    """Commits of a branch, newest first"""
+    result,sha = [],fake.refs[branch]
+    while sha:
+        result.append(sha)
+        parents = fake.objects[sha][1]["parents"]
+        sha = parents[0] if parents else None
+    return result

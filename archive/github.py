@@ -9,10 +9,11 @@ clone (`DESIGN.md` decision 6):
 
   - folders are listed with the git trees API (`Repo.list_files()`);
 
-  - files are written with the git data API: blobs, one tree on the
-    branch head's tree, one commit, and a non-forced ref update
+  - files are written with the git data API: blobs, a tree on the
+    branch head's tree, a commit, and a non-forced ref update
     (`Repo.push()`), so files that are not pushed are never deleted
-    (decision 8).
+    (decision 8). Large pushes are committed in chunks of at most
+    `CHUNK_FILES` files, so each tree stays within GitHub's limits.
 
 Token
 -----
@@ -94,6 +95,10 @@ RETRIES = 4
 
 MAX_WAIT = 900
 """Longest wait in seconds for a rate limit to reset before giving up"""
+
+CHUNK_FILES = 200
+"""Most files in one commit of `Repo.push()`; a chunk whose tree GitHub
+cannot build in time (422 "timed out") is split in half and retried"""
 
 API_VERSION = "2022-11-28"
 """GitHub REST API version requested"""
@@ -516,13 +521,14 @@ class Repo:
         _logger.info(f"created branch {name} at {sha[:7]}")
         return sha
 
-    def push(self,
+    def push(self, # pylint: disable=too-many-arguments
             files:dict[str,bytes],
             branch:str,
             message:str,
             start:str=DEFAULT_BRANCH,
+            chunk:int|None=None,
             ) -> str|None:
-        """Add or replace files in one commit, never deleting any
+        """Add or replace files, never deleting any, in commits of at most `chunk` files
 
         Arguments
         ---------
@@ -531,39 +537,87 @@ class Repo:
 
           - `branch`: branch to commit to (created from `start` if needed)
 
-          - `message`: commit message
+          - `message`: commit message (with ` (part I of N)` appended when
+            the files take more than one commit)
 
           - `start`: branch a new `branch` starts from
+
+          - `chunk`: most files per commit (default `CHUNK_FILES`)
 
         Returns
         -------
 
-          - `str|None`: SHA of the new commit, or `None` if every file was
-            already in the branch with the same contents (nothing pushed)
+          - `str|None`: SHA of the last new commit, or `None` if every file
+            was already in the branch with the same contents (nothing
+            pushed)
 
-        The tree of the commit is built on the branch head's tree with only
-        the files given, so every other file in the branch is kept
-        (`DESIGN.md` decision 8). If the branch moves while pushing, the
-        commit is rebuilt on the new head (up to `RETRIES` times).
+        Only new or changed files are sent. They are committed in chunks of
+        at most `chunk` files, in path order, each moving the branch, so a
+        push that fails part way keeps the chunks already committed and can
+        simply be run again. A chunk whose tree GitHub cannot build in time
+        (422 "timed out") is split in half and retried. The tree of each
+        commit is built on the branch head's tree with only the files of
+        the chunk, so every other file in the branch is kept (`DESIGN.md`
+        decision 8). If the branch moves while pushing, the chunk is
+        rebuilt on the new head (up to `RETRIES` times).
         """
         assert isinstance(files,dict), "files must be a dict of path:bytes"
         assert isinstance(message,str) and message, "message must be a non-empty string"
+        chunk = chunk or CHUNK_FILES
+        assert isinstance(chunk,int) and chunk > 0, "chunk must be a positive integer"
         self.branch(branch,start)
         shas = {path:blob_sha(data) for path,data in files.items()}
+        remote = self._remote_shas(list(shas),self.head(branch))
+        changed = {x:y for x,y in sorted(shas.items()) if remote.get(x) != y}
+        if not changed:
+            _logger.info(f"push to {branch}: {len(files)} files unchanged, nothing to commit")
+            return None
+        paths = list(changed)
+        pending = [paths[x:x+chunk] for x in range(0,len(paths),chunk)]
         uploaded = set()
+        commit = None
+        done = pushed = 0
+        while pending:
+            part = pending.pop(0)
+            total = done + 1 + len(pending)
+            label = message if total == 1 else f"{message} (part {done+1} of {total})"
+            try:
+                result = self._push_chunk({x:files[x] for x in part},changed,branch,label,uploaded)
+            except GitHubError as err:
+                if err.status == 422 and "timed out" in str(err) and len(part) > 1:
+                    half = len(part) // 2
+                    _logger.info(f"push to {branch}: tree of {len(part)} files timed out, "
+                        f"retrying as two commits of {half} and {len(part)-half} files")
+                    pending[:0] = [part[:half],part[half:]]
+                    continue
+                if done:
+                    raise GitHubError(f"{err} ({done} commits of {pushed} "
+                        f"of {len(paths)} changed files were pushed to {branch} before this failure; "
+                        "run the command again to push the rest)",err.status) from err
+                raise
+            commit = result or commit
+            done += 1
+            pushed += len(part)
+        return commit
+
+    def _push_chunk(self, # pylint: disable=too-many-arguments
+            files:dict[str,bytes],
+            shas:dict[str,str],
+            branch:str,
+            message:str,
+            uploaded:set[str],
+            ) -> str|None:
+        """@private Commit one chunk of files on the branch head, retrying when
+        the branch moves; returns the commit SHA, or `None` if nothing changed"""
         for _ in range(RETRIES):
             head = self.head(branch)
             base = self.request("GET",f"git/commits/{head}")["tree"]["sha"]
-            remote = self._remote_shas(list(shas),head)
-            changed = {x:y for x,y in shas.items() if remote.get(x) != y}
-            if not changed:
-                _logger.info(f"push to {branch}: {len(files)} files unchanged, nothing to commit")
-                return None
-            for path,sha in changed.items():
+            for path,data in files.items():
+                sha = shas[path]
                 if sha not in uploaded:
-                    _logger.info(f"uploading {path} ({len(files[path])} bytes)")
+                    _logger.info(f"uploading {path} ({len(data)} bytes)")
                     result = self.request("POST","git/blobs",{
-                        "content":base64.b64encode(files[path]).decode(),
+                        "content":base64.b64encode(data).decode(),
                         "encoding":"base64",
                         })
                     if result["sha"] != sha:
@@ -571,8 +625,11 @@ class Repo:
                     uploaded.add(sha)
             tree = self.request("POST","git/trees",{
                 "base_tree":base,
-                "tree":[{"path":x,"mode":"100644","type":"blob","sha":y} for x,y in sorted(changed.items())],
+                "tree":[{"path":x,"mode":"100644","type":"blob","sha":shas[x]} for x in sorted(files)],
                 })["sha"]
+            if tree == base:
+                _logger.info(f"push to {branch}: {len(files)} files unchanged, nothing to commit")
+                return None
             commit = self.request("POST","git/commits",{
                 "message":message,"tree":tree,"parents":[head]})["sha"]
             try:
@@ -585,7 +642,7 @@ class Repo:
                     continue
                 raise
             self._trees.clear()
-            _logger.info(f"committed {len(changed)} files to {branch} ({commit[:7]}: {message})")
+            _logger.info(f"committed {len(files)} files to {branch} ({commit[:7]}: {message})")
             return commit
         raise GitHubError(f"push of {len(files)} files to {self.owner}/{self.name} branch {branch} failed: "
             f"the branch moved {RETRIES} times while pushing (another update is pushing to it; "

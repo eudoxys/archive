@@ -201,7 +201,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--output",help="clusters file to update (default archive/clusters.csv)")
 
     sub = commands.add_parser("push",parents=[common],help="upload local files to the archive",
-        description="Upload local data files through the GitHub API (one commit per kind and state; never deletes)")
+        description="Upload local data files through the GitHub API (one commit per kind and state and per 200 files; never deletes)")
     sub.add_argument("paths",nargs="*",help="files or folders (default every file in the folder)")
     sub.add_argument("-f","--folder",help="local data folder holding weather/ and loads/ (default archive/)")
     _branch(sub,DEFAULT_BRANCH)
@@ -210,7 +210,7 @@ def parser() -> argparse.ArgumentParser:
 
     sub = commands.add_parser("upload",parents=[common],help="upload local cache data to the archive",
         description="Upload the weather and load files of the local cache folder through the GitHub API "
-            "(all states, years and kinds found unless selected; one commit per kind and state; never deletes)")
+            "(all states, years and kinds found unless selected; one commit per kind and state and per 200 files; never deletes)")
     _selection(sub,found=True)
     _branch(sub,DEFAULT_BRANCH)
     sub.add_argument("-C","--cachedir",help="cache folder (default the cache package folder)")

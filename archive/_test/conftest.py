@@ -119,6 +119,7 @@ class FakeGitHub(http.server.ThreadingHTTPServer):
         self.fail = [] # queued (status, headers[, body[, method]]) responses for the next requests (of method)
         self.race = 0 # number of ref updates to answer 422 after moving the branch
         self.truncate = False
+        self.max_tree = None # trees of more entries answer 422 "timed out", as GitHub does for large trees
         self.thread = threading.Thread(target=self.serve_forever,daemon=True)
 
     @property
@@ -210,6 +211,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                             walk(entry["sha"],prefix+entry["path"]+"/")
                 walk(parts[2],"")
             return self._send(200,{"sha":parts[2],"tree":entries,"truncated":self.server.truncate})
+        if method == "POST" and path == "git/trees" and self.server.max_tree is not None \
+                and len(body["tree"]) > self.server.max_tree:
+            return self._send(422,{"message":"Sorry, your request timed out. It's likely that your input "
+                "was too large to process.","documentation_url":"https://docs.github.com/rest/git/trees#create-a-tree"})
         if method == "POST" and path == "git/trees":
             entries = repo.nested(body["base_tree"]) if body.get("base_tree") else {}
             for entry in body["tree"]:
