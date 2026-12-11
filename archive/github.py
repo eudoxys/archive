@@ -289,7 +289,8 @@ class Repo:
                     return None
                 wait = self._wait(err)
                 if wait is not None and attempt < RETRIES:
-                    _logger.info(f"GitHub API rate limit reached; waiting {wait:.0f} s")
+                    _logger.info(f"GitHub API rate limit reached on {method} {url}; waiting {wait:.0f} s"
+                        + ("" if self._token else f" (set {TOKEN_ENV} for a higher limit)"))
                     time.sleep(wait)
                     continue
                 if err.code >= 500 and attempt < RETRIES:
@@ -302,7 +303,8 @@ class Repo:
                 if attempt < RETRIES:
                     time.sleep(2**attempt)
                     continue
-                raise GitHubError(f"{method} {url} failed: {err}") from None
+                raise GitHubError(f"{method} {url} failed after {RETRIES} attempts: {err} "
+                    "(check the network connection and any proxy settings)") from None
         raise GitHubError(f"{method} {url} failed") # pragma: no cover
 
     def _advice(self,status:int,method:str) -> str:
@@ -428,7 +430,8 @@ class Repo:
             return ref
         commit = self.head(ref)
         if commit is None:
-            raise GitHubError(f"branch {ref} not found in {self.owner}/{self.name}",404)
+            raise GitHubError(f"branch {ref} not found in {self.owner}/{self.name} "
+                "(check the -b|--branch option)",404)
         return commit
 
     def _tree_sha(self,folder:str,ref:str) -> str|None:
@@ -478,7 +481,8 @@ class Repo:
             return {}
         result = self.request("GET",f"git/trees/{tree}",recursive=1)
         if result.get("truncated"):
-            raise GitHubError(f"listing of {folder} is truncated; list a subfolder")
+            raise GitHubError(f"GitHub truncated the listing of {self.owner}/{self.name}/{folder} at "
+                f"{branch or DEFAULT_BRANCH} (over 100,000 entries or 7 MB); list a subfolder instead")
         prefix = folder + "/" if folder else ""
         found = {prefix+x["path"]:x["sha"] for x in result["tree"] if x["type"] == "blob"}
         _logger.info(f"listed {self.owner}/{self.name}/{folder}: {len(found)} files")
@@ -506,7 +510,8 @@ class Repo:
             return sha
         sha = self.head(start)
         if sha is None:
-            raise GitHubError(f"branch {start} not found in {self.owner}/{self.name}",404)
+            raise GitHubError(f"branch {start} not found in {self.owner}/{self.name}; "
+                f"cannot create branch {name} from it",404)
         self.request("POST","git/refs",{"ref":f"refs/heads/{name}","sha":sha})
         _logger.info(f"created branch {name} at {sha[:7]}")
         return sha
@@ -582,7 +587,9 @@ class Repo:
             self._trees.clear()
             _logger.info(f"committed {len(changed)} files to {branch} ({commit[:7]}: {message})")
             return commit
-        raise GitHubError(f"push to {branch} failed: branch keeps moving")
+        raise GitHubError(f"push of {len(files)} files to {self.owner}/{self.name} branch {branch} failed: "
+            f"the branch moved {RETRIES} times while pushing (another update is pushing to it; "
+            "wait for it to finish or use another branch with -b)")
 
     def _remote_shas(self,paths:list[str],head:str) -> dict[str,str]:
         """@private Blob SHA of the files at a commit, listing each

@@ -332,7 +332,8 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
                 _logger.info(f"copying {src} to {path}")
                 data = source.get(src)
                 if data is None:
-                    raise RuntimeError(f"{source!r} has no {src}")
+                    raise RuntimeError(f"{source.owner}/{source.name} lists {src} but it could not be read "
+                        "(it may have been removed since the listing; run the import again)")
                 contents[path] = data
             commit = repo.push(contents,branch,f"Import {group} from {source.owner}/{source.name}")
         rows.append([group,len(paths),len(todo),commit])
@@ -393,8 +394,9 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
     -------
 
       - `pandas.DataFrame`: one row per state, kind and year with the
-        columns `state`, `kind`, `year`, `missing`, `built`, `failed`, and
-        `commit`
+        columns `state`, `kind`, `year`, `missing`, `built`, `failed`,
+        `commit`, and `errors` (one `ST COUNTY YEAR KIND: message` per
+        county that failed to build)
     """
     # pylint: disable=import-outside-toplevel
     from archive import weather as _weather
@@ -411,12 +413,15 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                 missing = int((~group.exists).sum())
                 built = failed = 0
                 commit = None
+                errors = []
                 if (missing or refresh) and not dry_run:
                     _logger.info(f"{state} {kind} {int(year)}: building {missing} missing files"
                         + (" (refreshing all)" if refresh else ""))
                     module = _weather if kind == "weather" else _loads
                     summary = module.update(state,int(year),refresh=refresh,folder=os.path.join(work,kind))
                     failed = int((summary.status == "failed").sum())
+                    errors = [f"{state} {county} {int(year)} {kind}: {row.message}"
+                        for county,row in summary[summary.status == "failed"].iterrows()]
                     built = int(summary.status.isin(["added","refreshed"]).sum())
                     paths = group.path if refresh else group.path[~group.exists]
                     names = [x[len(ROOT)+1:] for x in paths]
@@ -424,10 +429,10 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                     if names:
                         result = push(work,names,branch,f"Update {kind} {state} {year}",repo)
                         commit = ",".join(x for x in result.commit if x) or None
-                rows.append([state,kind,int(year),missing,built,failed,commit])
+                rows.append([state,kind,int(year),missing,built,failed,commit,errors])
                 _logger.info(f"{state} {kind} {year}: {missing} missing, {built} built, "
                     f"{failed} failed, commit {commit}")
-    return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","commit"])
+    return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","commit","errors"])
 
 CACHE_FILES = {
     "weather": r"W_(?P<year>\d{4})\.csv\.gz",
@@ -466,6 +471,8 @@ def _cache_scan( # pylint: disable=too-many-locals
     for kind in kinds:
         if kind not in KINDS:
             raise ValueError(f"{kind=} is not valid (valid kinds are {', '.join(KINDS)})")
+    if not os.path.isdir(folder):
+        raise FileNotFoundError(f"cache folder {folder} does not exist (give the folder with -C|--cachedir)")
     selected = set(_select_states(interconnection,states))
     result = []
     for kind in kinds:

@@ -88,7 +88,7 @@ def test_push_race(github): # pylint: disable=redefined-outer-name
     files = fake.files("main")
     assert fake.refs["main"] == commit and files["a/b/c/d.txt"] == b"d" and files["race/0.txt"] == b"other"
     github.race = 99
-    with pytest.raises(GitHubError,match="keeps moving"):
+    with pytest.raises(GitHubError,match="branch moved"):
         Repo().push({"a/b/c/e.txt":b"e"},"main","m")
 
 def test_retries(github): # pylint: disable=redefined-outer-name

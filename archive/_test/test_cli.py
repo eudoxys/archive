@@ -51,7 +51,7 @@ def test_get(github,tmp_path,capsys): # pylint: disable=redefined-outer-name
     assert main(["get","weather/RI/Kent/W_2020.csv.gz","-o",str(output)]) == 0
     assert output.read_bytes() == b"x"
     assert main(["get","weather/RI/Kent/W_1999.csv.gz","-o",str(output)]) == 1
-    assert "not in the archive" in capsys.readouterr().err
+    assert "is not in eudoxys/archive" in capsys.readouterr().err
 
 def test_push_import_update(github,tmp_path,capsys,monkeypatch): # pylint: disable=redefined-outer-name
     """`archive push`, `import` and `update` report their results"""
@@ -60,7 +60,7 @@ def test_push_import_update(github,tmp_path,capsys,monkeypatch): # pylint: disab
     assert main(["push","-f",str(tmp_path),"-n"]) == 0
     assert "weather RI" in capsys.readouterr().out
     assert main(["push","-f",str(tmp_path / "none")]) == 0
-    assert "no files to push" in capsys.readouterr().out
+    assert "no data files to push" in capsys.readouterr().out
     github.repo("eudoxys","wecc").seed({"wecc/weather/NV/Clark/W_2020.csv.gz":b"w"})
     assert main(["import","-s","NV","-k","weather"]) == 0
     assert "weather NV" in capsys.readouterr().out
@@ -69,6 +69,10 @@ def test_push_import_update(github,tmp_path,capsys,monkeypatch): # pylint: disab
     from archive import remote # pylint: disable=import-outside-toplevel
     monkeypatch.setattr(remote,"update",lambda *x,**y:__import__("pandas").DataFrame({"failed":[1]}))
     assert main(["update","-s","RI"]) == 1
+    monkeypatch.setattr(remote,"update",lambda *x,**y:__import__("pandas").DataFrame(
+        {"state":["RI"],"failed":[1],"errors":[["RI Kent 2020 weather: NSRDB request failed"]]}))
+    assert main(["update","-s","RI"]) == 1
+    assert "RI Kent 2020 weather: NSRDB request failed" in capsys.readouterr().err
 
 def test_clusters(monkeypatch,tmp_path,capsys):
     """`archive clusters` refuses WECC and merges new rows"""

@@ -123,6 +123,7 @@ import pandas as pd
 from weather import weather as _weather # Eudoxys weather package, not this module
 
 from archive import regions
+from archive._checks import hours_problem
 
 _logger = logging.getLogger(__file__)
 
@@ -210,11 +211,10 @@ def _check_credentials():
 def _check_data(data:pd.DataFrame,year:int):
     """@private Raise `ValueError` if the data does not satisfy the file contract"""
     if list(data.columns) != COLUMNS:
-        raise ValueError(f"unexpected columns {list(data.columns)}")
-    hours = pd.date_range(f"{year}-01-01",f"{year+1}-01-01",freq="1h",tz="UTC",inclusive="left")
-    index = pd.DatetimeIndex(data.index)
-    if index.tz is None or len(index) != len(hours) or not (index.tz_convert("UTC") == hours).all():
-        raise ValueError(f"expected {len(hours)} hourly UTC rows for {year}, got {len(index)}")
+        raise ValueError(f"weather data has columns {list(data.columns)}, expected {COLUMNS}")
+    problem = hours_problem(data.index,year)
+    if problem:
+        raise ValueError(f"weather data for {year}: {problem}")
 
 def _write(data:pd.DataFrame,path:str):
     """@private Write a weather file atomically, gzipped without a timestamp"""

@@ -80,7 +80,7 @@ def repo_path(path:str) -> str:
             return "/".join(["archive"]+parts[n:])
     return path
 
-def validate(items:list[tuple[str,bytes|None]]) -> list[str]:
+def validate(items:list[tuple[str,bytes|None]],where:str="") -> list[str]:
     """Check files, returning one error message per failing file
 
     Arguments
@@ -88,11 +88,13 @@ def validate(items:list[tuple[str,bytes|None]]) -> list[str]:
 
       - `items`: `(path,data)` of each file; `data` is `None` when the file
         could not be read
+
+      - `where`: where the files were read from, for "not found" messages
     """
     errors = []
     for path,data in items:
         if data is None:
-            errors.append(f"{path}: not found")
+            errors.append(f"{path}: not found{where}")
             continue
         try:
             check(path,data)
@@ -153,7 +155,8 @@ def _run(args:argparse.Namespace) -> int:
         else:
             paths,ref = args.paths,args.branch
         items = [(x,repo.get(x,ref)) for x in paths]
-    errors.extend(validate(items))
+    where = "" if args.local else f" in {args.repo} at {ref}"
+    errors.extend(validate(items,where))
     for error in errors:
         print(f"ERROR [validate_files]: {error}",file=sys.stderr)
     print(f"{len(items)} files checked, {len(errors)} errors")

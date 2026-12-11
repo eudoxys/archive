@@ -38,6 +38,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 | `archive/weather.py` | build county weather files (`archive weather ST YEAR`) | from `eudoxys/wecc` `wecc/weather.py`; tested by `_test/test_weather.py`; needs NSRDB credentials to download |
 | `archive/loads.py` | build county load files (`archive loads ST YEAR`) via `loads` | from `eudoxys/wecc` `wecc/loads.py`; tested by `_test/test_loads.py`; reads `clusters.csv`, `clusters_harmonics.csv` |
 | `archive/remote.py` | `status`, `push`, `upload` and `fix` (cache), `copy` (import), `update` | tested by `_test/test_remote.py` |
+| `archive/_checks.py` | hourly index and missing value diagnostics shared by `weather`, `loads` and the contracts | tested by `_test/test_checks.py` |
 | `archive/clusters.py` | EAST/ERCOT clusters (`archive clusters IC`) via `loads.cluster` | merge tested by `_test/test_cli.py`; clustering itself needs `loads` data (hours) |
 | `archive/clusters.csv` | county → medoid (`county_st,interconnection,medoid`) | curated; WECC rows from `eudoxys/wecc` `wecc/clusters.csv`; EAST/ERCOT rows from `archive clusters` |
 | `archive/clusters_harmonics.csv` | TSGAM `[yearly,weekly,daily]` harmonics of each medoid | curated; copy of `eudoxys/wecc` `wecc/clusters_harmonics.csv` |

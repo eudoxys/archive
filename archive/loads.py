@@ -166,6 +166,7 @@ import tempfile
 import pandas as pd
 
 from archive import regions
+from archive._checks import hours_problem, missing_values
 from archive import weather as _archive_weather
 
 _logger = logging.getLogger(__file__)
@@ -321,12 +322,12 @@ def _check_hours(data:pd.DataFrame,year:int,name:str):
     """@private Raise `ValueError` if a load frame does not satisfy the file contract"""
     if ENDUSE not in data.columns:
         raise ValueError(f"{name} has no {ENDUSE} column (columns are {list(data.columns)})")
-    hours = pd.date_range(f"{year}-01-01",f"{year+1}-01-01",freq="1h",tz="UTC",inclusive="left")
-    index = pd.DatetimeIndex(data.index)
-    if index.tz is None or len(index) != len(hours) or not (index.tz_convert("UTC") == hours).all():
-        raise ValueError(f"{name} expected {len(hours)} hourly UTC rows for {year}, got {len(index)}")
-    if data[ENDUSE].isna().any():
-        raise ValueError(f"{name} has missing {ENDUSE} values")
+    problem = hours_problem(data.index,year)
+    if problem:
+        raise ValueError(f"{name}: {problem}")
+    problem = missing_values(data,ENDUSE)
+    if problem:
+        raise ValueError(f"{name} has {problem}")
 
 def _check_file(text:bytes,name:str,year:int):
     """@private Raise `ValueError` if a reference file's CSV text is not valid"""
@@ -383,7 +384,10 @@ def _reference(state:str,county:str,refresh:bool=False) -> dict[str,bytes]:
     for name in REFERENCE_FILES:
         path = _cachefile(state,county,name)
         if path is None:
-            raise RuntimeError(f"loads did not produce {name}")
+            from cache import Cache # pylint: disable=import-outside-toplevel
+            raise RuntimeError(f"loads did not produce {name} for {county} {state} (looked in "
+                f"{os.path.join(Cache.CACHEDIR,'loads','VERSION',state,county,name)}; "
+                "rerun with --debug to see the loads messages)")
         try:
             with gzip.open(path,"rb") as fh:
                 result[name] = fh.read()
@@ -438,7 +442,7 @@ def _update_county( # pylint: disable=too-many-arguments,too-many-positional-arg
         if refresh or not os.path.exists(pathname(state,county,name,folder)):
             data = _estimate(state,county,year,harmonic,refresh=refresh)
             if list(data.columns) != [ENDUSE]:
-                raise ValueError(f"{name} unexpected columns {list(data.columns)}")
+                raise ValueError(f"{name} has columns {list(data.columns)}, expected [{ENDUSE!r}]")
             _check_hours(data,year,name)
             data.index.name = "timestamp"
             save(name,data.to_csv(index=True,header=True).encode())

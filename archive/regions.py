@@ -151,7 +151,8 @@ def interconnection(state:str,county:str) -> str:
     data = _counties()
     found = data[(data.ST == str(state).upper()) & (data.COUNTY == county.replace("_"," "))]
     if found.empty:
-        raise ValueError(f"{county} {state} is not a county in the archive")
+        raise ValueError(f"{county} {state} is not a county in the archive "
+            f"(see `archive states -c` for the fips county names)")
     return found.interconnection.iloc[0]
 
 def index() -> pd.DataFrame:

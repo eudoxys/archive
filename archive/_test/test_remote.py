@@ -181,6 +181,9 @@ def test_cache_files(cachedir):
         "archive/weather/RI/Kent/W_2021.csv.gz","archive/weather/RI/Newport/W_2021.csv.gz"]
     assert list(remote.cache_files(years=[2018],folder=str(cachedir))) == ["archive/loads/RI/Kent/R.csv.gz"]
     assert list(remote.cache_files(interconnection="WECC",folder=str(cachedir))) == ["archive/weather/NV/Clark/W_2020.csv.gz"]
+    with pytest.raises(FileNotFoundError,match="does not exist"):
+        remote.cache_files(folder=str(cachedir/"missing"))
+    (cachedir/"empty").mkdir()
     assert not remote.cache_files(folder=str(cachedir/"empty"))
     with pytest.raises(ValueError):
         remote.cache_files(kinds=["solar"],folder=str(cachedir))
@@ -207,8 +210,12 @@ def test_upload_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-n
     assert main(["upload","-C",str(cachedir),"-s","NV"]) == 0
     assert "weather NV" in capsys.readouterr().out
     assert main(["upload","-C",str(cachedir),"-s","RI","-k","weather","-n"]) == 1
+    capsys.readouterr()
+    assert main(["upload","-C",str(cachedir/"missing")]) == 1
+    assert "cache folder" in capsys.readouterr().err
+    (cachedir/"empty").mkdir()
     assert main(["upload","-C",str(cachedir/"empty")]) == 0
-    assert "no cache files to upload" in capsys.readouterr().out
+    assert "no cache files to upload in" in capsys.readouterr().out
 
 def test_upload_damaged(github,cachedir,capsys): # pylint: disable=redefined-outer-name,unused-argument
     """A cache file that fails its gzip CRC check is named in the error and not uploaded"""

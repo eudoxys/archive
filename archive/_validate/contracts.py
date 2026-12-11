@@ -24,6 +24,7 @@ import zlib
 import pandas as pd
 
 from archive import regions
+from archive._checks import hours, hours_problem, missing_values
 
 WEATHER_COLUMNS = ["temperature_degF","humidity_pc","global_Wpms","direct_Wpms","diffuse_Wpms"]
 """Columns of a weather file after the `timestamp` index"""
@@ -34,15 +35,11 @@ ENDUSE = "elec_total_MW"
 REFERENCE_YEAR = 2018
 """Year of the reference load files"""
 
-def hours(first:int,last:int|None=None) -> pd.DatetimeIndex:
-    """Hour-beginning UTC index of the years `first` through `last`"""
-    return pd.date_range(f"{first}-01-01",f"{(last or first)+1}-01-01",freq="1h",tz="UTC",inclusive="left")
-
 def _frame(path:str,data:bytes) -> pd.DataFrame:
     """@private Read a CSV file, gunzipping `.gz` files"""
     if path.endswith(".gz"):
         if data[:2] != b"\x1f\x8b":
-            raise ValueError(f"{path} is not gzip")
+            raise ValueError(f"{path} is not a gzip file (it starts with {data[:16]!r})")
         try:
             data = gzip.decompress(data)
         except (OSError,EOFError,zlib.error) as err: # CRC check failed, truncated, corrupt
@@ -54,19 +51,17 @@ def _frame(path:str,data:bytes) -> pd.DataFrame:
 
 def _check_hours(path:str,data:pd.DataFrame,index:pd.DatetimeIndex):
     """@private Raise unless the frame has exactly the hours of `index`"""
-    try:
-        found = pd.DatetimeIndex(pd.to_datetime(data.index,utc=True))
-    except (ValueError,TypeError) as err:
-        raise ValueError(f"{path} index is not a timestamp ({err})") from None
-    if len(found) != len(index) or not (found == index).all():
-        raise ValueError(f"{path} expected {len(index)} hourly UTC rows from {index[0]}, got {len(found)}")
+    problem = hours_problem(data.index,index[0].year,index[-1].year)
+    if problem:
+        raise ValueError(f"{path}: {problem}")
 
 def _check_enduse(path:str,data:pd.DataFrame):
     """@private Raise unless the frame has a complete `elec_total_MW` column"""
     if ENDUSE not in data.columns:
-        raise ValueError(f"{path} has no {ENDUSE} column")
-    if data[ENDUSE].isna().any():
-        raise ValueError(f"{path} has missing {ENDUSE} values")
+        raise ValueError(f"{path} has no {ENDUSE} column (columns are {list(data.columns)})")
+    problem = missing_values(data,ENDUSE)
+    if problem:
+        raise ValueError(f"{path} has {problem}")
 
 def check(path:str,data:bytes) -> str:
     """Check an archived file against its contract
@@ -91,11 +86,11 @@ def check(path:str,data:bytes) -> str:
     """
     parts = path.split("/")
     if len(parts) < 3 or parts[0] != "archive" or parts[1] not in ("weather","loads"):
-        raise ValueError(f"{path} is not an archived data file")
+        raise ValueError(f"{path} is not an archived data file (expected archive/weather/... or archive/loads/...)")
     if len(parts) == 5:
         state,county,name = parts[2:]
         if county.replace("_"," ") not in regions.counties(state):
-            raise ValueError(f"{path}: {county} is not a county of {state}")
+            raise ValueError(f"{path}: {county} is not a county of {state} (see `archive states -c`)")
     else:
         name = parts[-1]
     if parts[1] == "weather":
@@ -108,7 +103,7 @@ def check(path:str,data:bytes) -> str:
         _check_hours(path,frame,hours(int(match[1])))
         return "weather"
     if not re.search(r"\.csv(\.gz)?$",name):
-        raise ValueError(f"{path} is not a CSV file")
+        raise ValueError(f"{path} is not a CSV file (expected a .csv or .csv.gz name)")
     frame = _frame(path,data)
     if len(parts) == 5 and name in ("R.csv.gz","C.csv.gz","T_elec_1h_training.csv.gz"):
         _check_enduse(path,frame)
@@ -122,7 +117,8 @@ def check(path:str,data:bytes) -> str:
         _check_hours(path,frame,hours(first,last))
         return "estimate" if match[2] is None else "estimates"
     if len(parts) == 5:
-        raise ValueError(f"{path} is not an archived county load file")
+        raise ValueError(f"{path} is not an archived county load file (expected R.csv.gz, C.csv.gz, "
+            "T_elec_1h_training.csv.gz, or Estimate_YYYY.csv.gz)")
     if frame.empty:
         raise ValueError(f"{path} has no rows")
     return "table"

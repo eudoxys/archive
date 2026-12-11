@@ -247,6 +247,16 @@ def message(err:BaseException) -> str:
     text = str(err.args[0]) if isinstance(err,KeyError) and err.args else str(err)
     return " ".join(text.split()) or type(err).__name__
 
+def _selected(args:argparse.Namespace) -> str:
+    """@private Describe the selection options given, for messages"""
+    parts = []
+    if getattr(args,"interconnection",None):
+        parts.append(f"interconnection {args.interconnection}")
+    for name in ["states","years","kinds"]:
+        if getattr(args,name,None):
+            parts.append(f"{name[:-1]} {', '.join(str(x) for x in getattr(args,name))}")
+    return f" for {'; '.join(parts)}" if parts else ""
+
 def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-return-statements,too-many-branches
     """@private Run a parsed command"""
     # pylint: disable=import-outside-toplevel
@@ -309,13 +319,21 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
 
         case "push":
             data = remote.push(args.folder,args.paths,args.branch,args.message,dry_run=args.dry_run)
-            print(data.to_string(index=False) if len(data) else "no files to push")
+            if not len(data):
+                print(f"no data files to push in {os.path.abspath(args.folder or remote.DATADIR)}"
+                    + (f" matching {' '.join(args.paths)}" if args.paths else "")
+                    + " (expected weather/ST/COUNTY/*.csv.gz or loads/... below that folder)")
+            else:
+                print(data.to_string(index=False))
             return 0
 
         case "upload":
             data = remote.upload(args.interconnection,args.states,args.years,args.kinds,
                 args.branch,args.cachedir,dry_run=args.dry_run)
-            print(data.drop(columns="errors").to_string(index=False) if len(data) else "no cache files to upload")
+            if not len(data):
+                print(f"no cache files to upload in {args.cachedir or remote.cachedir()}{_selected(args)}")
+            else:
+                print(data.drop(columns="errors").to_string(index=False))
             for error in [x for y in data.errors for x in y]:
                 print(f"ERROR [archive]: {error}",file=sys.stderr)
             return 1 if data.invalid.sum() else 0
@@ -324,7 +342,7 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             data = remote.fix(args.interconnection,args.states,args.years,args.kinds,args.branch,
                 args.cachedir,rebuild=args.rebuild,remove=args.remove,dry_run=args.dry_run)
             if not len(data):
-                print("no damaged cache files found")
+                print(f"no damaged cache files found in {args.cachedir or remote.cachedir()}{_selected(args)}")
                 return 0
             for row in data.itertuples():
                 print(f"{row.file}: {row.problem}: {row.action}")
@@ -336,13 +354,18 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
         case "import":
             data = remote.copy(args.interconnection,args.states,args.kinds,args.branch,
                 package_files=not args.no_package_files,dry_run=args.dry_run)
-            print(data.to_string(index=False) if len(data) else "no files to import")
+            if not len(data):
+                print(f"no files to import from eudoxys/wecc{_selected(args)}")
+            else:
+                print(data.to_string(index=False))
             return 0
 
         case "update":
             data = remote.update(args.interconnection,args.states,args.years,args.kinds,
                 args.branch,args.refresh,folder=args.folder,dry_run=args.dry_run)
-            print(data.to_string(index=False))
+            print(data.drop(columns="errors",errors="ignore").to_string(index=False))
+            for error in [x for y in data.get("errors",[]) for x in y]:
+                print(f"ERROR [archive]: {error}",file=sys.stderr)
             return 1 if data.failed.sum() else 0
 
         case "get":
@@ -352,7 +375,8 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
                 path = f"{remote.ROOT}/{path}"
             data = Repo().get(path,args.branch)
             if data is None:
-                raise FileNotFoundError(f"{path} is not in the archive ({args.branch})")
+                raise FileNotFoundError(f"{path} is not in eudoxys/archive (branch {args.branch}); "
+                    "see `archive status --missing` for what the archive lacks")
             with open(args.output or os.path.basename(path),"wb") as fh:
                 fh.write(data)
             return 0
