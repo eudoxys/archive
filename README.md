@@ -16,6 +16,63 @@ writing the repository through the GitHub REST API only, so maintainers
 never need to clone the data. See [DESIGN.md](DESIGN.md) for the design and
 its open questions.
 
+> [!CAUTION]
+> **Do not clone or fork this repository without reading this first.**
+> The data under `archive/weather/` and `archive/loads/` will grow to
+> about 6.6 GB in tens of thousands of files (about 3,100 counties, with
+> 10 or more files each), and the git history grows further each time a
+> file is revised. A plain `git clone` downloads all of it, history
+> included. At 50 Mbit/s that takes about 20 minutes before the checkout
+> even starts. You do not need a clone to use the data or to maintain it.
+
+# Large data: cloning, forking, and Git LFS
+
+**To use the data**, don't clone. The `cache` package downloads only the
+files it needs, and `archive get weather/NV/Clark/W_2020.csv.gz` fetches
+one file through the GitHub API.
+
+**To maintain the data**, don't clone either. `archive update`, `upload`,
+`push`, `import` and `fix` read and write the repository through the
+GitHub REST API (DESIGN.md decision 6), and a push never deletes files it
+did not send (decision 8).
+
+**To work on the code**, clone without the data. A blobless partial clone
+downloads file contents only when they are checked out, and the sparse
+checkout excludes the data folders:
+
+    git clone --filter=blob:none --no-checkout https://github.com/eudoxys/archive.git
+    cd archive
+    git sparse-checkout set --no-cone '/*' '!/archive/weather/' '!/archive/loads/'
+    git checkout main
+
+Add `--depth 1` to the clone if you don't need the history. Commits made
+from this checkout keep the data, because the data entries stay in the
+index. Never build a tree from the working copy alone, or delete the data
+folders and commit, because that removes the data from the branch.
+
+**To fork**, use the GitHub *Fork* button. GitHub copies the repository on
+its servers, so the fork costs you no download. Then clone your fork in the
+same way, without the data. Keep a fork up to date with *Sync fork* on
+GitHub, not by pulling and pushing the data through your computer.
+
+**Git LFS.** The archive does not use Git LFS. The data files are ordinary
+gzipped git blobs, each well under GitHub's 100 MB file limit, so cloning
+it uses no LFS bandwidth or storage quota and runs no LFS smudge filter.
+Keep it that way in a fork:
+
+- Don't add LFS tracking (`git lfs track`) for `archive/`. The `archive`
+  tools write ordinary blobs through the API and never upload LFS objects,
+  and `cache` would read LFS pointer files in place of the data.
+- If your git configuration installs LFS filters globally, or you clone a
+  copy that does use LFS, turn off the smudge step so a checkout doesn't
+  download every large file: run `GIT_LFS_SKIP_SMUDGE=1 git clone ...`, or
+  `git lfs install --skip-smudge` once. Then fetch only the files you need
+  with `git lfs pull --include="archive/weather/NV/*"`.
+- On GitHub, LFS downloads count against the bandwidth quota of the
+  repository owner. LFS files pushed to a fork count against the quota of
+  the parent repository, not of the fork's owner. One full checkout of a
+  multi-gigabyte LFS archive can use up a monthly quota.
+
 # Documentation
 
 See https://www.eudoxys.com/archive
@@ -50,15 +107,8 @@ data.
 
 ## Work on the code without the data
 
-The archive holds several GB of data. Clone it without them:
-
-    git clone --filter=blob:none --no-checkout https://github.com/eudoxys/archive
-    cd archive
-    git sparse-checkout set --no-cone '/*' '!/archive/weather/' '!/archive/loads/'
-    git checkout main
-
-The data are still in the index, so commits keep them; never commit with a
-tool that rewrites the whole tree from the working copy.
+Clone without the data as shown in
+[Large data: cloning, forking, and Git LFS](#large-data-cloning-forking-and-git-lfs).
 
 ## Update docs
 
