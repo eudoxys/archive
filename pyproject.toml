@@ -2,17 +2,25 @@
 requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
+[tool.setuptools.packages.find]
+include = ["archive*"]
+exclude = ["archive.weather*","archive.loads*"] # data folders, not packages
+
+[tool.setuptools.package-data]
+# files the package reads at run time; the archived data (archive/weather/,
+# archive/loads/) are never installed
+"archive" = ["*.py","clusters.csv","clusters_harmonics.csv"]
+
+[tool.setuptools.exclude-package-data]
+"archive" = ["weather/**","loads/**"]
+
 [tool.setuptools.dynamic]
 dependencies = {file=["requirements.txt"]}
 
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["mymodule*"]
-
 [project]
-name = "arras-mymodule"
-version = "0.0.0"
-description = "Arras Energy GridLAB-D mymodule module"
+name = "archive"
+version = "0.0.0" # 0.0.0 = unreleased (hidden by `epm index`)
+description = "US load and weather data archive for Eudoxys packages"
 authors = [
     {name = "David P. Chassin <dchassin@eudoxys.com>"},
     ]
@@ -20,39 +28,43 @@ maintainers = [
     {name = "David P. Chassin <dchassin@eudoxys.com>"},
     ]
 readme = "README.md"
-requires-python = "== 3.12.*"
-keywords = ["github","python","arras","gridlabd","mymodule"]
-license = "MIT"
+requires-python = "== 3.12.*" # must match the CI python version (loads needs 3.12)
+keywords = ["eudoxys","python","archive","weather","loads","cache"] # "eudoxys" marks an official Eudoxys release
+license-files = ["LICENSE"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 2 - Pre-Alpha",
     "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering",
     ]
-dynamic=["dependencies"]
+dynamic = ["dependencies"]
 
 [project.urls]
-Homepage = "https://github.com/arras-energy/arras-mymodule"
-Documentation = "https://arras-energy.github.io/arras-mymodule"
-Repository = "https://github.com/arras-energy/arras-mymodule.git"
-Issues = "https://github.com/arras-energy/arras-mymodule/issues"
+Homepage = "https://github.com/eudoxys/archive"
+Documentation = "https://www.eudoxys.com/archive"
+Repository = "https://github.com/eudoxys/archive.git"
+Issues = "https://github.com/eudoxys/archive/issues"
 
-# the gridlabd mymodule module (see arras.model.MODULE_ENTRY_POINTS)
-[project.entry-points."arras.modules"]
-mymodule = "mymodule:load"
+[project.scripts]
+"archive" = "archive.cli:main"
 
 [tool.pytest.ini_options]
-testpaths = ["src/mymodule/_test"]
+testpaths = ["archive/_test"]
+markers = [
+    "network: reads the archive through the GitHub API (needs network; a token avoids the 60/hour limit)",
+    ]
 
 # Test coverage (CI runs `pytest --cov`; needs pytest-cov)
 [tool.coverage.run]
-source_pkgs = ["mymodule"]
-omit = ["*/mymodule/_test/*", "*/mymodule/_validate/*"]
+source_pkgs = ["archive"]
+omit = ["*/archive/_test/*"]
 branch = true
 relative_files = true
 
 [tool.coverage.paths]
 # CI installs non-editable: report site-packages files as the source tree
-source = ["src/mymodule/","*/site-packages/mymodule/"]
+source = ["archive/","*/site-packages/archive/"]
 
 [tool.coverage.report]
 show_missing = true

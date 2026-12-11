@@ -1,27 +1,22 @@
 name: Validation
 
-# Run only when code or packaging changes
+# Run only when code, test data, or dependencies change
 on:
   push:
     branches: [ main ]
     paths: &paths
-      - "src/**"
+      - "archive/**"
+      - "!archive/weather/**" # data: checked by validate-data.yaml
+      - "!archive/loads/**"
       - "!**/*.md"
-      - "conftest.py"
-      - "pyproject.toml"
-      - "requirements.txt"
-      - ".github/workflows/validate.yaml"
-      - "MANIFEST.md"
       - ".github/check_manifest.py"
-      - "DATAMODEL.json"
-      - "DATAMODEL.md"
-      - ".github/datamodel.py"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - ".github/workflows/validate.yaml"
   pull_request:
     branches: [ main ]
     paths: *paths
   workflow_dispatch:
-  schedule:
-    - cron: "53 14 * * 1" # weekly: arras is installed from its main, which changes without a push here
 
 # A newer push to the same branch/PR cancels the run in progress
 concurrency:
@@ -31,44 +26,58 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-24.04 # ubuntu-latest (26.04) has no python 3.12 builds yet
-    timeout-minutes: 15
+    timeout-minutes: 30 # hard stop on a hung download
+
+    env:
+      # keep downloaded data outside site-packages so actions/cache can reuse it
+      ARCHIVE_CACHEDIR: ${{ github.workspace }}/.cache-data
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        # never check out the archived data (several GB); the index still
+        # lists every file, so the manifest check sees them
+        sparse-checkout-cone-mode: false
+        sparse-checkout: |
+          /*
+          !/archive/weather/
+          !/archive/loads/
 
     - name: Setup python
       uses: actions/setup-python@v5
       with:
         python-version: "3.12" # must satisfy requires-python
         cache: pip
-        cache-dependency-path: |
-          pyproject.toml
-          requirements.txt
+        cache-dependency-path: requirements.txt
+
+    - name: Restore downloaded test data
+      uses: actions/cache@v4
+      with:
+        path: .cache-data
+        key: archive-data-v1-${{ hashFiles('archive/_test/**','requirements.txt') }}
+        restore-keys: archive-data-v1-
 
     - name: Install packages
       run: |
         pip install --upgrade pip
-        pip install . pytest pytest-cov pylint   # non-editable: catches packaging mistakes; installs arras from its main
-        # the autotests load the assert module, which is in its own distribution;
-        # --no-deps keeps the arras just installed
-        pip install --no-deps "arras-assert @ git+https://github.com/arras-energy/arras-assert"
-
-    - name: Check manifest
-      run: |
-        python .github/check_manifest.py
-
-    - name: Check data model
-      # DATAMODEL.json and DATAMODEL.md match the registered classes (decision 1.9)
-      run: |
-        python .github/datamodel.py --check
+        pip install . pytest pytest-cov pylint moto   # non-editable: catches missing package-data
 
     - name: Analyse code
       run: |
-        pylint --fail-under 0 src/mymodule/*.py src/mymodule/_validate/*.py .github/datamodel.py
+        cd archive
+        pylint --fail-under 0 *.py _validate/*.py
+
+    - name: Check manifest
+      run: |
+        python3 .github/check_manifest.py
 
     - name: Run tests
-      # coverage settings are in pyproject.toml ([tool.coverage.*]); informational only
+      # the fast tests use a local fake of the GitHub API and moto for S3; the network test
+      # reads eudoxys/wecc through the real API with the workflow token
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
+        # coverage settings are in pyproject.toml ([tool.coverage.*]); informational only
         pytest --durations=10 --cov --cov-report=term --cov-report=xml --cov-report=html
 
     - name: Coverage summary
@@ -84,7 +93,7 @@ jobs:
         elif [ "$total" -ge 70 ]; then color=yellow
         else color=red; fi
         mkdir -p htmlcov
-        printf '{"schemaVersion":1,"label":"Coverage","message":"%s%%","color":"%s"}\n' "$total" "$color" > htmlcov/badge.json
+        printf '{"schemaVersion":1,"label":"coverage","message":"%s%%","color":"%s"}\n' "$total" "$color" > htmlcov/badge.json
 
     - name: Upload coverage report
       if: ${{ !cancelled() && hashFiles('.coverage') != '' }}

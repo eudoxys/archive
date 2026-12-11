@@ -1,13 +1,32 @@
 # Package
 
-- [ ] Create the repository from `arras-energy/arras-module-template` and run `.github/new_module.py` (see `TEMPLATE.md`)
+- [x] Replace the arras module template with the `archive` package (this PR)
+- [x] `DESIGN.md` draft 1 (agree on it, then mark agreed)
 - [ ] Create the `approved` and `priority: *` labels and enable GitHub Pages (source: GitHub Actions)
-- [ ] `DESIGN.md`: purpose and the module's decisions, agreed before the code
-- [ ] Class validation against gridlabd's source (see `src/mymodule/_validate/`)
-- [ ] `DATAMODEL.json` and `DATAMODEL.md` regenerated for the module's classes, with `REFERENCES` (and `GROUPS` if needed) in `.github/datamodel.py`
+- [ ] Add the `NSRDB_CREDENTIALS` and `AWS_ROLE_ARN` secrets for `update-archive.yaml`
+
+# Bucket (archive/README.md)
+
+- [ ] Choose the data license (e.g., CC BY 4.0)
+- [ ] Apply to the AWS Open Data Sponsorship Program; write the Registry of Open Data YAML and tutorial notebook
+- [ ] Create the dedicated AWS account and the bucket (versioning, lifecycle, public read policy)
+- [ ] Writer policy, maintainer SSO permission set, GitHub OIDC role
 - [ ] First release (`YEAR.MONTH.0`)
 
-# Module
+# Data
 
-- [ ] The classes and `mymodule::` globals of gridlabd's `module/mymodule`, replacing the example class `myclass`
-- [ ] Every gridlabd autotest of `module/mymodule/autotest/` ported, or listed as not ported with the reason
+- [ ] `archive import`: seed the WECC states from `eudoxys/wecc` (decision 13)
+- [ ] `archive states --write archive/counties.csv`
+- [ ] Weather 2018–last year for the EAST and ERCOT states (`archive update -i EAST`, `-i ERCOT`)
+- [ ] 2018 reference loads for the EAST and ERCOT states (`archive update -k loads -y 2018`)
+- [ ] EAST and ERCOT clusters (`archive clusters EAST`, `archive clusters ERCOT`) and their harmonics (`loads/_explore/explore_estimator.py`)
+- [ ] Load estimates 2018–last year for all clustered counties
+
+# Sibling packages
+
+- [ ] eudoxys/cache: read the archive bucket anonymously over HTTPS (then `eudoxys/wecc`) (decision 14)
+
+# Planned
+
+- [ ] EIA 861M-anchored US county estimate (decision 17)
+- [ ] EIA-930 validation of the county estimates (`archive/_validate/`)

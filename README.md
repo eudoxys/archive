@@ -1,76 +1,144 @@
-[![Validation](https://github.com/arras-energy/arras-mymodule/actions/workflows/validate.yaml/badge.svg)](https://github.com/arras-energy/arras-mymodule/actions/workflows/validate.yaml)
-[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Farras-energy.github.io%2Farras-mymodule%2Fcoverage%2Fbadge.json)](https://arras-energy.github.io/arras-mymodule/coverage/)
-[![Documentation](https://github.com/arras-energy/arras-mymodule/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/arras-energy/arras-mymodule/actions/workflows/deploy-pages.yml)
+[![Validation](https://github.com/eudoxys/archive/actions/workflows/validate.yaml/badge.svg)](https://github.com/eudoxys/archive/actions/workflows/validate.yaml)
+[![Documentation](https://github.com/eudoxys/archive/actions/workflows/deploy-pages.yaml/badge.svg)](https://github.com/eudoxys/archive/actions/workflows/deploy-pages.yaml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fwww.eudoxys.com%2Farchive%2Fcoverage%2Fbadge.json)](https://www.eudoxys.com/archive/coverage/)
 
-# arras-mymodule
+US load and weather data archive for Eudoxys packages
 
-<!-- template -->
-> **Template.** This repository is the template for Arras Energy module
-> repositories. See [TEMPLATE.md](TEMPLATE.md) to create a new module
-> from it; `.github/new_module.py` removes this note.
-<!-- /template -->
+`eudoxys/archive` maintains hourly county weather (NSRDB) and load data
+(2018 reference loads and yearly load estimates from the Eudoxys `loads`
+package) for every county of the contiguous United States, in the WECC,
+Eastern, and ERCOT interconnections, where the Eudoxys `cache` package can
+find them. It extends `eudoxys/wecc`, which covers the WECC states only,
+and keeps its file layout. The data are kept in a public AWS S3 bucket
+sponsored by the AWS Open Data Sponsorship Program, not in this
+repository, so anyone can download them anonymously at no cost:
+`Cache(["NY","Albany","W_2023.csv.gz"],package="weather")` is
+<https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/NY/Albany/W_2023.csv.gz>.
+This repository holds the `archive` package and command, which create,
+check, and update the data, the curated cluster files, and the
+documentation. See [DESIGN.md](DESIGN.md) for the design and its open
+questions, and [archive/README.md](archive/README.md) for the setup and
+operation of the bucket.
 
-The gridlabd `mymodule` module for [Arras Energy](https://www.arras.energy/), implemented in Python for the [`arras`](https://github.com/arras-energy/arras) engine. The package provides the class `myclass` and the `mymodule::message_flags` global, as gridlabd's `module/mymodule` publishes them.
+> [!NOTE]
+> The data are not in git, so cloning or forking this repository
+> downloads only the code (a few MB), and Git LFS is not used. Download
+> the data you need with the `cache` package, `archive get`, or any HTTPS
+> or S3 client, e.g.,
+> `aws s3 sync --no-sign-request s3://eudoxys-archive/weather/RI/ weather/RI/`.
+> Syncing the whole archive downloads about 6.6 GB.
 
-## Documentation
+# Documentation
 
-See https://arras-energy.github.io/arras-mymodule for the classes, their properties and behavior, and the differences from gridlabd.
+See https://www.eudoxys.com/archive
 
-See https://arras-energy.github.io/arras for the `arras` engine, and https://docs.gridlabd.us/ for HiPAS GridLAB-D.
+# Installation
 
-## Installation
+Install using Eudoxys Package Manager:
 
-`arras` installs this package itself the first time a model loads the module (`module mymodule;`) and no installed package provides it: it finds this repository, `arras-energy/arras-mymodule`, and installs it with `pip` into the running Python (see `arras.model.install_module()`). To install it ahead of time, for example on a computer without network access at run time:
+    pip install --upgrade eudoxys
+    epm install archive
 
-```bash
-pip install "arras-mymodule @ git+https://github.com/arras-energy/arras-mymodule"
-```
+Install using `pip`:
 
-The package needs Python 3.12 and `arras`, which `pip` installs from `arras-energy/arras` when it is not installed already. An installed `arras` is kept.
+    pip install git+https://github.com/eudoxys/archive
 
-## Example
+The package needs Python 3.12. Installing it never installs the archived
+data.
 
-A model loads the module as gridlabd does, with `module mymodule;`:
+# Credentials
 
-```python
->>> from arras import Model, Runner
->>> m = Model()
->>> m.read_glm("""
-... clock { timezone "UTC"; starttime "2020-01-01 00:00:00"; stoptime "2020-01-01 02:00:00"; }
-... module mymodule;
-... object myclass { name "c1"; step 5 W; }
-... """)
->>> Runner(model=m).returncode
-0
->>> m.get_property("c1", "value")
-'10 W'
-```
+  - Reading the archive needs none.
 
-The classes of the module, in gridlabd's registration order:
+  - AWS credentials, to write the bucket (`push`, `upload`, `import`,
+    `update`): the standard AWS sources, e.g., `aws sso login --profile
+    archive` and `AWS_PROFILE=archive`, or `AWS_ACCESS_KEY_ID` and
+    `AWS_SECRET_ACCESS_KEY`, allowed by the `archive-writer` policy. See
+    [archive/README.md](archive/README.md), section 3.
 
-```python
->>> import mymodule
->>> [oclass.name for oclass in mymodule.classes()]
-['myclass']
-```
+  - GitHub token: `GITHUB_TOKEN`, or the first line of `~/.github/token`.
+    Optional; it raises the GitHub API limit for reading `eudoxys/wecc`
+    (`import`, and `fix` when the archive has no good copy) from 60 to 5,000
+    requests per hour.
 
-## Maintenance
+  - NSRDB key: `~/.nsrdb/credentials.json` (run `weather register`), to
+    build weather and load files.
 
-```bash
-python3.12 -m venv .venv && . .venv/bin/activate
-pip install -e . pytest pytest-cov
-pip install --no-deps "arras-assert @ git+https://github.com/arras-energy/arras-assert"  # the autotests load module assert
-pytest --cov                                          # tests, with coverage
-python3 src/mymodule/_validate/validate_classes.py    # classes against gridlabd's
-python3 .github/check_manifest.py                     # MANIFEST.md covers every file
-python3 .github/datamodel.py                          # DATAMODEL.json and DATAMODEL.md from the classes
-make docs                                             # documentation in docs/
-```
+# Maintenance
 
-To test with an `arras` working copy rather than its `main`, install it first (`pip install -e ../arras`); `pip` keeps it. See `src/mymodule/_test/README.md` for what the tests check and `src/mymodule/_validate/README.md` for the validation. The coverage report for `main` is published at https://arras-energy.github.io/arras-mymodule/coverage/.
+## Update docs
 
-Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md). The design and its decisions are in [DESIGN.md](DESIGN.md), a map of the files in [MANIFEST.md](MANIFEST.md), and the data dictionary of the classes in [DATAMODEL.json](DATAMODEL.json), with its Mermaid diagrams in [DATAMODEL.md](DATAMODEL.md).
+    make docs
 
-## Source Code Repositories
+## Run tests
 
-See https://github.com/arras-energy for the project's repositories.
+    pip install -e . pytest pytest-cov moto
+    pytest --cov
+
+The tests use a local fake of the GitHub API, `moto` for S3, and synthetic
+data, so they need no credentials; one test
+(marker `network`) reads `eudoxys/wecc` through the real API. See
+[`archive/_test/README.md`](archive/_test/README.md).
+
+## Update the data
+
+See what is missing, e.g., for the 2024 weather of the ERCOT states:
+
+    archive status -i ERCOT -y 2024 -k weather
+
+Build the missing files and upload them to the bucket (AWS credentials
+needed; each file is checked against its contract first, and nothing is
+ever deleted):
+
+    archive update -i ERCOT -y 2024 -k weather
+
+Add `-v` (`--verbose`) to any command to see each file as it is listed,
+read, built, and uploaded. Errors print one line,
+`ERROR [archive]: MESSAGE`; add `-d` (`--debug`) to see the traceback.
+
+Upload what is already in your local `cache` folder (e.g., after running
+other Eudoxys packages), for one state, year and kind, or everything found:
+
+    archive upload -s NV -y 2025 -k weather
+    archive upload
+
+States, years and kinds take comma-separated lists, and states and years
+take ranges (states alphabetically among those in scope), e.g.,
+
+    archive status -s RI,ME-NH -y 2018-2020,2024 -k weather,loads
+
+Repair cache files that fail their gzip CRC check from the archive (or
+`eudoxys/wecc`; add `--rebuild` to rebuild from the sources when neither
+has a good copy):
+
+    archive fix -n     # list damaged files
+    archive fix
+
+The *Update archive* workflow does this monthly for the weather of the last
+complete year. Seed the WECC states from `eudoxys/wecc` with
+
+    archive import
+
+# Examples
+
+## Command line
+
+    archive states -i ERCOT
+    archive status -s NV -y 2020 -k weather
+    archive get weather/NV/Clark/W_2020.csv.gz
+
+## Python
+
+    from archive.storage import Bucket
+    bucket = Bucket()
+    data = bucket.get("archive/weather/NV/Clark/W_2020.csv.gz")
+
+or, without the package,
+
+    import pandas as pd
+    data = pd.read_csv("https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/NV/Clark/W_2020.csv.gz",
+        index_col=0, parse_dates=[0])
+
+## Acknowledgments
+
+- This work was authored in part for the U.S. Department of Energy (DOE) by the National Laboratory of the Rockies under Contract No. DE-AC36-08GO28308 through a grant from the Grid Controls and Communications Devision and by Lawrence Livermore National Laboratory under Contract DE-AC52-07NA27344 through a grant from the Advanced Grid Modeling Program.
