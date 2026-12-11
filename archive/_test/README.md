@@ -6,11 +6,13 @@ From the repository root (a sparse checkout without the data is enough):
 	python3.12 -m venv .venv
 	. .venv/bin/activate
 	python3 -m pip install --upgrade pip
-	pip install -e . pytest pytest-cov
+	pip install -e . pytest pytest-cov moto
 	pytest --cov
 
 No credentials are needed. Weather and load builds are replaced by
-synthetic data, and every GitHub API call goes to `FakeGitHub`, a local
+synthetic data, every S3 call goes to `moto` (an in-process fake of AWS
+S3; `bucket` fixture, with the public read policy of `archive/README.md`
+and fake write credentials), and every GitHub API call goes to `FakeGitHub`, a local
 HTTP server in `conftest.py` that implements the refs, commits, trees,
 blobs, contents and pull request files endpoints on an in-memory git
 store. Only `test_github.py::test_wecc_through_api` (marker `network`)
@@ -31,6 +33,16 @@ output (`states`, `status`, `get`, `push`, `import`, `update`, `clusters`)
 against the fake API:
 
 	pytest archive/_test/test_cli.py
+
+test_storage.py
+---------------
+
+`archive.storage.Bucket`: keys and public URLs, anonymous reads and
+listings, uploads that skip unchanged files and keep every other object,
+metadata and content types, missing credentials, a wrong bucket, and a
+failure part way through an upload:
+
+	pytest archive/_test/test_storage.py
 
 test_github.py
 --------------
@@ -75,7 +87,7 @@ finding files in the `loads` cache, and missing credentials:
 test_remote.py
 --------------
 
-`archive.remote`: required files, status against a branch, local files,
+`archive.remote` against the fake bucket: required files, status, local files,
 pushes grouped by kind and state, cache files (latest version, selection,
 files not archived) and their upload (invalid files skipped), repair of
 damaged cache files (archive, wecc, rebuilt, removed, unrepaired), importing selected `eudoxys/wecc` files
@@ -88,7 +100,7 @@ test_validate.py
 
 `archive._validate`: file contracts (good and bad files of every kind,
 damaged gzip files named in the error),
-local, branch and pull request checks, paged pull request listings, and
-rejection of deleted data files:
+bucket checks (paths, or states, kinds and years) and local checks, and
+errors that stop the check:
 
 	pytest archive/_test/test_validate.py

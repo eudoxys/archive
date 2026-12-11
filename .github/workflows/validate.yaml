@@ -60,7 +60,7 @@ jobs:
     - name: Install packages
       run: |
         pip install --upgrade pip
-        pip install . pytest pytest-cov pylint   # non-editable: catches missing package-data
+        pip install . pytest pytest-cov pylint moto   # non-editable: catches missing package-data
 
     - name: Analyse code
       run: |
@@ -72,7 +72,7 @@ jobs:
         python3 .github/check_manifest.py
 
     - name: Run tests
-      # the fast tests use a local fake of the GitHub API; the network test
+      # the fast tests use a local fake of the GitHub API and moto for S3; the network test
       # reads eudoxys/wecc through the real API with the workflow token
       env:
         GITHUB_TOKEN: ${{ github.token }}

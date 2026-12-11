@@ -17,18 +17,18 @@ and with `--missing` lists the missing files.
 
     archive update -i ERCOT -y 2025
 
-builds the missing 2025 weather files of TX and pushes them to the branch
-`archive-update` through the GitHub API. With `-v|--verbose` (before or
-after the command) it reports each step on standard error, e.g.,
+builds the missing 2025 weather files of TX and uploads them to the archive
+bucket (AWS credentials needed). With `-v|--verbose` (before or after the
+command) it reports each step on standard error, e.g.,
 
-    checking weather TX in main
-    listed eudoxys/archive/archive/weather/TX: 2032 files
+    checking weather TX in s3://eudoxys-archive
+    listed s3://eudoxys-archive/weather/TX/: 2032 files
     TX weather 2025: building 254 missing files
     [1/254] TX Anderson 2025 added
     ...
     reading /tmp/archive-x1y2/weather/TX/Anderson/W_2025.csv.gz
-    uploading archive/weather/TX/Anderson/W_2025.csv.gz (86512 bytes)
-    committed 254 files to archive-update (3f2a9c1: Update weather TX 2025)
+    uploading s3://eudoxys-archive/weather/TX/Anderson/W_2025.csv.gz (86512 bytes)
+    uploaded 254 of 254 files to s3://eudoxys-archive (Update weather TX 2025)
 
 (illustrative only)
 """
@@ -52,7 +52,7 @@ def _common() -> argparse.ArgumentParser:
         help="enable warning messages from python")
     return common
 
-VERBOSE_MODULES = ["github","remote","weather","loads","clusters","regions"]
+VERBOSE_MODULES = ["github","storage","remote","weather","loads","clusters","regions"]
 """Modules of `archive` whose progress messages `--verbose` shows"""
 
 def _verbose(level:int=logging.INFO):
@@ -143,9 +143,10 @@ def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|No
         help="data kinds: weather, loads, or weather,loads (repeat for several; default "
             + ("every kind found)" if found else f"{', '.join(kinds or KINDS)})"))
 
-def _branch(parser:argparse.ArgumentParser,default:str):
-    """@private Branch option"""
-    parser.add_argument("-b","--branch",default=default,help=f"branch (default {default})")
+def _bucket(parser:argparse.ArgumentParser):
+    """@private Bucket option"""
+    parser.add_argument("-B","--bucket",metavar="NAME",
+        help="archive S3 bucket (default ARCHIVE_BUCKET, else eudoxys-archive; region ARCHIVE_REGION)")
 
 def _build(parser:argparse.ArgumentParser,kind:str):
     """@private Arguments of the weather and loads commands"""
@@ -166,8 +167,6 @@ def parser() -> argparse.ArgumentParser:
 
       - `argparse.ArgumentParser`: the parser of `main()`
     """
-    # pylint: disable=import-outside-toplevel
-    from archive.remote import DEFAULT_BRANCH
     common = _common()
     main_parser = argparse.ArgumentParser(prog="archive",parents=[common],
         description="Create, maintain, and update the Eudoxys US load and weather archive",
@@ -185,7 +184,7 @@ def parser() -> argparse.ArgumentParser:
     sub = commands.add_parser("status",parents=[common],help="compare the archive with the required files",
         description="Count (or list) the required files missing from the archive")
     _selection(sub)
-    _branch(sub,"main")
+    _bucket(sub)
     sub.add_argument("-m","--missing",action="store_true",help="list the missing files")
 
     for kind in ["weather","loads"]:
@@ -201,18 +200,18 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--output",help="clusters file to update (default archive/clusters.csv)")
 
     sub = commands.add_parser("push",parents=[common],help="upload local files to the archive",
-        description="Upload local data files through the GitHub API (one commit per kind and state and per 200 files; never deletes)")
+        description="Upload local data files to the archive bucket (needs AWS credentials; never deletes)")
     sub.add_argument("paths",nargs="*",help="files or folders (default every file in the folder)")
     sub.add_argument("-f","--folder",help="local data folder holding weather/ and loads/ (default archive/)")
-    _branch(sub,DEFAULT_BRANCH)
-    sub.add_argument("-m","--message",help="commit message (default 'Update KIND ST')")
+    _bucket(sub)
+    sub.add_argument("-m","--message",help="description stored with the objects (default 'Update KIND ST')")
     sub.add_argument("-n","--dry-run",action="store_true",help="list what would be uploaded")
 
     sub = commands.add_parser("upload",parents=[common],help="upload local cache data to the archive",
-        description="Upload the weather and load files of the local cache folder through the GitHub API "
-            "(all states, years and kinds found unless selected; one commit per kind and state and per 200 files; never deletes)")
+        description="Upload the weather and load files of the local cache folder to the archive bucket "
+            "(all states, years and kinds found unless selected; needs AWS credentials; never deletes)")
     _selection(sub,found=True)
-    _branch(sub,DEFAULT_BRANCH)
+    _bucket(sub)
     sub.add_argument("-C","--cachedir",help="cache folder (default the cache package folder)")
     sub.add_argument("-n","--dry-run",action="store_true",help="check and count what would be uploaded")
 
@@ -221,7 +220,7 @@ def parser() -> argparse.ArgumentParser:
             "unless selected) and replace each with a good copy from the archive, else from eudoxys/wecc, "
             "else (with --rebuild) a rebuilt one")
     _selection(sub,found=True)
-    _branch(sub,"main")
+    _bucket(sub)
     sub.add_argument("-C","--cachedir",help="cache folder (default the cache package folder)")
     sub.add_argument("--rebuild",action="store_true",
         help="rebuild from the sources (NSRDB, loads) when no good copy is archived")
@@ -230,24 +229,27 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("-n","--dry-run",action="store_true",help="only list the damaged files")
 
     sub = commands.add_parser("import",parents=[common],help="copy files from eudoxys/wecc",
-        description="Copy the archived files of eudoxys/wecc into the archive through the GitHub API")
+        description="Copy the archived files of eudoxys/wecc (read through the GitHub API) into the archive bucket "
+            "(needs AWS credentials)")
     _selection(sub,years=False)
-    _branch(sub,DEFAULT_BRANCH)
+    _bucket(sub)
     sub.add_argument("--no-package-files",action="store_true",help="skip the package-wide loads files")
+    sub.add_argument("-r","--refresh",action="store_true",
+        help="copy every selected file, not only those missing from the archive (identical files are not uploaded)")
     sub.add_argument("-n","--dry-run",action="store_true",help="count what would be copied")
 
     sub = commands.add_parser("update",parents=[common],help="build and upload missing files",
         description="For each selected state: find missing files, build them, and upload them")
     _selection(sub,kinds=["weather"])
-    _branch(sub,DEFAULT_BRANCH)
+    _bucket(sub)
     sub.add_argument("-r","--refresh",action="store_true",help="rebuild and upload every selected file")
     sub.add_argument("-f","--folder",help="local work folder (default a temporary folder)")
     sub.add_argument("-n","--dry-run",action="store_true",help="report what is missing only")
 
     sub = commands.add_parser("get",parents=[common],help="download one archived file",
-        description="Download one archived file through the GitHub API")
+        description="Download one archived file from the archive bucket (no credentials needed)")
     sub.add_argument("path",help="PACKAGE/PATH, e.g., weather/NV/Clark/W_2020.csv.gz")
-    _branch(sub,"main")
+    _bucket(sub)
     sub.add_argument("-o","--output",help="output file (default the file name)")
 
     return main_parser
@@ -331,6 +333,8 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
     # pylint: disable=import-outside-toplevel
     import pandas as pd
     from archive import regions, remote
+    from archive.storage import Bucket
+    bucket = Bucket(getattr(args,"bucket",None))
 
     match args.command:
 
@@ -349,7 +353,7 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             return 0
 
         case "status":
-            data = remote.status(args.interconnection,args.states,args.years,args.kinds,args.branch)
+            data = remote.status(args.interconnection,args.states,args.years,args.kinds,bucket)
             if args.missing:
                 for path in data.path[~data.exists]:
                     print(path)
@@ -387,7 +391,7 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             return 0
 
         case "push":
-            data = remote.push(args.folder,args.paths,args.branch,args.message,dry_run=args.dry_run)
+            data = remote.push(args.folder,args.paths,args.message,bucket,dry_run=args.dry_run)
             if not len(data):
                 print(f"no data files to push in {os.path.abspath(args.folder or remote.DATADIR)}"
                     + (f" matching {' '.join(args.paths)}" if args.paths else "")
@@ -398,7 +402,7 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
 
         case "upload":
             data = remote.upload(args.interconnection,args.states,args.years,args.kinds,
-                args.branch,args.cachedir,dry_run=args.dry_run)
+                args.cachedir,bucket,dry_run=args.dry_run)
             if not len(data):
                 print(f"no cache files to upload in {args.cachedir or remote.cachedir()}{_selected(args)}")
             else:
@@ -408,8 +412,8 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             return 1 if data.invalid.sum() else 0
 
         case "fix":
-            data = remote.fix(args.interconnection,args.states,args.years,args.kinds,args.branch,
-                args.cachedir,rebuild=args.rebuild,remove=args.remove,dry_run=args.dry_run)
+            data = remote.fix(args.interconnection,args.states,args.years,args.kinds,
+                args.cachedir,rebuild=args.rebuild,remove=args.remove,bucket=bucket,dry_run=args.dry_run)
             if not len(data):
                 print(f"no damaged cache files found in {args.cachedir or remote.cachedir()}{_selected(args)}")
                 return 0
@@ -421,8 +425,8 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             return 1 if data.action.isin(["unrepaired","damaged"]).any() else 0
 
         case "import":
-            data = remote.copy(args.interconnection,args.states,args.kinds,args.branch,
-                package_files=not args.no_package_files,dry_run=args.dry_run)
+            data = remote.copy(args.interconnection,args.states,args.kinds,bucket,
+                package_files=not args.no_package_files,refresh=args.refresh,dry_run=args.dry_run)
             if not len(data):
                 print(f"no files to import from eudoxys/wecc{_selected(args)}")
             else:
@@ -431,20 +435,19 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
 
         case "update":
             data = remote.update(args.interconnection,args.states,args.years,args.kinds,
-                args.branch,args.refresh,folder=args.folder,dry_run=args.dry_run)
+                args.refresh,bucket,folder=args.folder,dry_run=args.dry_run)
             print(data.drop(columns="errors",errors="ignore").to_string(index=False))
             for error in [x for y in data.get("errors",[]) for x in y]:
                 print(f"ERROR [archive]: {error}",file=sys.stderr)
             return 1 if data.failed.sum() else 0
 
         case "get":
-            from archive.github import Repo
             path = args.path.strip("/")
             if not path.startswith(remote.ROOT+"/"):
                 path = f"{remote.ROOT}/{path}"
-            data = Repo().get(path,args.branch)
+            data = bucket.get(path)
             if data is None:
-                raise FileNotFoundError(f"{path} is not in eudoxys/archive (branch {args.branch}); "
+                raise FileNotFoundError(f"{bucket.url(path)} is not in the archive bucket {bucket.name}; "
                     "see `archive status --missing` for what the archive lacks")
             with open(args.output or os.path.basename(path),"wb") as fh:
                 fh.write(data)

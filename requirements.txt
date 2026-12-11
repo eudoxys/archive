@@ -1,5 +1,6 @@
 # third-party packages (unpinned unless a pin is needed)
 pandas
+boto3
 
 # sibling Eudoxys packages
 cache @ git+https://github.com/eudoxys/cache

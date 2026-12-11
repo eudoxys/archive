@@ -1,21 +1,24 @@
 name: Update archive
 
 # Adds the missing county weather files of the last complete year (or of
-# the year given), one job per state, on the branch archive-update-YEAR,
-# then opens a pull request to main and checks its files (DESIGN.md
-# decision 15). Load files are updated by hand (`archive update -k loads`).
+# the year given) to the archive bucket, one job per state, then checks
+# the files of each updated state (DESIGN.md decisions 15 and 20). Load
+# files are updated by hand (`archive update -k loads`).
 #
-# Needs the repository secret NSRDB_CREDENTIALS, holding the contents of
-# ~/.nsrdb/credentials.json (see `weather register`). Pull requests opened
-# with the workflow token do not start other workflows, so this workflow
-# runs the data validation itself after opening the pull request.
+# Needs (see archive/README.md):
+#   - secret NSRDB_CREDENTIALS: contents of ~/.nsrdb/credentials.json
+#     (see `weather register`)
+#   - secret AWS_ROLE_ARN: ARN of the IAM role the workflow assumes through
+#     GitHub OIDC to write the bucket
+#   - variables ARCHIVE_BUCKET and ARCHIVE_REGION (optional; default
+#     eudoxys-archive in us-west-2)
 on:
   schedule:
     - cron: "0 6 3 * *" # monthly, 06:00 UTC on the 3rd
   workflow_dispatch:
     inputs:
       year:
-        description: "Weather year (default last year)"
+        description: "Weather years, e.g., 2025 or 2018-2025 (default last year)"
         required: false
       interconnection:
         description: "WECC, EAST, or ERCOT (default all)"
@@ -29,14 +32,12 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  id-token: write # GitHub OIDC token for the AWS role
 
 env:
-  SPARSE: |
-    /*
-    !/archive/weather/
-    !/archive/loads/
+  ARCHIVE_BUCKET: ${{ vars.ARCHIVE_BUCKET }}
+  ARCHIVE_REGION: ${{ vars.ARCHIVE_REGION }}
 
 jobs:
   plan:
@@ -46,9 +47,6 @@ jobs:
       year: ${{ steps.plan.outputs.year }}
     steps:
     - uses: actions/checkout@v4
-      with:
-        sparse-checkout-cone-mode: false
-        sparse-checkout: ${{ env.SPARSE }}
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
@@ -81,9 +79,6 @@ jobs:
         state: ${{ fromJSON(needs.plan.outputs.states) }}
     steps:
     - uses: actions/checkout@v4
-      with:
-        sparse-checkout-cone-mode: false
-        sparse-checkout: ${{ env.SPARSE }}
     - uses: actions/setup-python@v5
       with:
         python-version: "3.12"
@@ -96,42 +91,16 @@ jobs:
       run: |
         mkdir -p ~/.nsrdb
         printf '%s' "$NSRDB_CREDENTIALS" > ~/.nsrdb/credentials.json
-    - name: Build and push missing weather files
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
-      run: |
-        archive update -s "${{ matrix.state }}" -y "${{ needs.plan.outputs.year }}" -k weather \
-          -b "archive-update-${{ needs.plan.outputs.year }}"
-
-  pull-request:
-    needs: [plan, update]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    steps:
-    - uses: actions/checkout@v4
+    - name: Assume the archive writer role
+      uses: aws-actions/configure-aws-credentials@v4
       with:
-        sparse-checkout-cone-mode: false
-        sparse-checkout: ${{ env.SPARSE }}
-    - uses: actions/setup-python@v5
-      with:
-        python-version: "3.12"
-        cache: pip
-        cache-dependency-path: requirements.txt
-    - run: pip install .
-    - name: Open pull request and check its files
-      env:
-        GH_TOKEN: ${{ github.token }}
-        GITHUB_TOKEN: ${{ github.token }}
-        YEAR: ${{ needs.plan.outputs.year }}
+        role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+        aws-region: ${{ vars.ARCHIVE_REGION || 'us-west-2' }}
+    - name: Build and upload missing weather files
       run: |
-        branch="archive-update-$YEAR"
-        if ! gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" > /dev/null 2>&1; then
-          echo "nothing to update"; exit 0
-        fi
-        owner="${GITHUB_REPOSITORY%%/*}"
-        pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls?head=$owner:$branch&state=open" -q '.[0].number')
-        if [ -z "$pr" ]; then
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Update weather $YEAR" -f head="$branch" -f base=main \
-            -f body="Missing county weather files for $YEAR, added by the Update archive workflow (run $GITHUB_RUN_ID)." -q .number)
-        fi
-        python3 -m archive._validate.validate_files --repo "$GITHUB_REPOSITORY" --pr "$pr"
+        archive update -s "${{ matrix.state }}" -y "${{ needs.plan.outputs.year }}" -k weather
+    - name: Check the state's archived weather files
+      if: ${{ !cancelled() }}
+      run: |
+        python3 -m archive._validate.validate_files --bucket -s "${{ matrix.state }}" -k weather \
+          -y "${{ needs.plan.outputs.year }}"

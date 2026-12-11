@@ -34,9 +34,9 @@ def test_states(capsys,tmp_path):
     assert main(["states","-i","mars"]) == 1
     assert "not an interconnection" in capsys.readouterr().err
 
-def test_status(github,capsys): # pylint: disable=redefined-outer-name
+def test_status(bucket,capsys): # pylint: disable=redefined-outer-name
     """`archive status` counts and lists missing files"""
-    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
+    bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
     assert main(["status","-s","RI","-y","2020","-k","weather"]) == 0
     out = capsys.readouterr().out
     assert "RI weather  2020         5        4" in out
@@ -44,16 +44,16 @@ def test_status(github,capsys): # pylint: disable=redefined-outer-name
     out = capsys.readouterr().out.split()
     assert len(out) == 4 and "archive/weather/RI/Kent/W_2020.csv.gz" not in out
 
-def test_get(github,tmp_path,capsys): # pylint: disable=redefined-outer-name
-    """`archive get` downloads one file through the API"""
-    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
+def test_get(bucket,tmp_path,capsys): # pylint: disable=redefined-outer-name
+    """`archive get` downloads one file from the bucket"""
+    bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
     output = tmp_path/"w.csv.gz"
     assert main(["get","weather/RI/Kent/W_2020.csv.gz","-o",str(output)]) == 0
     assert output.read_bytes() == b"x"
     assert main(["get","weather/RI/Kent/W_1999.csv.gz","-o",str(output)]) == 1
-    assert "is not in eudoxys/archive" in capsys.readouterr().err
+    assert "W_1999.csv.gz is not in the archive bucket test-archive" in capsys.readouterr().err
 
-def test_push_import_update(github,tmp_path,capsys,monkeypatch): # pylint: disable=redefined-outer-name
+def test_push_import_update(github,bucket,tmp_path,capsys,monkeypatch): # pylint: disable=redefined-outer-name,unused-argument
     """`archive push`, `import` and `update` report their results"""
     (tmp_path/"weather"/"RI"/"Kent").mkdir(parents=True)
     (tmp_path/"weather"/"RI"/"Kent"/"W_2020.csv.gz").write_bytes(b"x")
@@ -89,30 +89,30 @@ def test_clusters(monkeypatch,tmp_path,capsys):
     assert output.read_text().splitlines() == ["county_st,interconnection,medoid",
         "Harris TX,ERCOT,Harris TX","Travis TX,ERCOT,Harris TX","Lincoln OR,WECC,Lincoln OR"]
 
-def test_verbose(github,tmp_path,caplog): # pylint: disable=redefined-outer-name
-    """`-v|--verbose` shows progress as files are listed, read, uploaded, and committed"""
+def test_verbose(bucket,tmp_path,caplog): # pylint: disable=redefined-outer-name
+    """`-v|--verbose` shows progress as files are listed, read, and uploaded"""
     import logging # pylint: disable=import-outside-toplevel
-    from archive import cli, github as ghapi, remote # pylint: disable=import-outside-toplevel
-    loggers = [logging.getLogger(x.__file__) for x in [ghapi,remote]]
+    from archive import cli, storage, remote # pylint: disable=import-outside-toplevel
+    loggers = [logging.getLogger(x.__file__) for x in [storage,remote]]
     levels = [x.level for x in loggers]
     try:
-        github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
+        bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
         assert main(["status","-s","RI","-y","2020","-k","weather"]) == 0
         assert "checking weather RI" not in caplog.text
         assert main(["status","-s","RI","-y","2020","-k","weather","--verbose"]) == 0
-        assert "checking weather RI in main" in caplog.text
-        assert "listed eudoxys/archive/archive/weather/RI: 1 files" in caplog.text
+        assert "checking weather RI in s3://test-archive" in caplog.text
+        assert "listed s3://test-archive/weather/RI/: 1 files" in caplog.text
         (tmp_path/"weather"/"RI"/"Kent").mkdir(parents=True)
         (tmp_path/"weather"/"RI"/"Kent"/"W_2020.csv.gz").write_bytes(b"new")
         caplog.clear()
         assert main(["-v","push","-f",str(tmp_path)]) == 0
-        for text in ["reading ","uploading archive/weather/RI/Kent/W_2020.csv.gz (3 bytes)",
-                "created branch archive-update","committed 1 files to archive-update"]:
+        for text in ["reading ","uploading s3://test-archive/weather/RI/Kent/W_2020.csv.gz (3 bytes)",
+                "uploaded 1 of 1 files to s3://test-archive (Update weather RI)"]:
             assert text in caplog.text, text
         caplog.clear()
         assert main(["get","weather/RI/Kent/W_2020.csv.gz","-o",str(tmp_path/"x"),"-v"]) == 0
-        assert "read eudoxys/archive/archive/weather/RI/Kent/W_2020.csv.gz (1 bytes)" in caplog.text
-        assert set(cli.VERBOSE_MODULES) >= {"github","remote","weather","loads"}
+        assert "reading s3://test-archive/weather/RI/Kent/W_2020.csv.gz" in caplog.text
+        assert set(cli.VERBOSE_MODULES) >= {"github","storage","remote","weather","loads"}
     finally:
         for logger,level in zip(loggers,levels):
             logger.setLevel(level)

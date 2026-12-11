@@ -9,6 +9,10 @@ the parts of the GitHub REST API that `archive.github` uses (refs, commits,
 trees, blobs, contents, pull request files) on an in-memory git object
 store, so the API client, uploads, imports, and the CLI are tested without
 network or token.
+
+The `bucket` fixture runs the archive bucket on `moto` (an in-process fake
+of AWS S3) with the public read policy of `archive/README.md`, fake AWS
+credentials for writes, and no network.
 """
 
 # pylint: disable=invalid-name # http.server method names
@@ -287,3 +291,52 @@ def fixture_logger_levels():
     yield
     for logger,level in zip(loggers,levels):
         logger.setLevel(level)
+
+PUBLIC_READ = {"Version":"2012-10-17","Statement":[{"Sid":"PublicRead","Effect":"Allow","Principal":"*",
+    "Action":["s3:GetObject","s3:ListBucket"],"Resource":["arn:aws:s3:::{name}","arn:aws:s3:::{name}/*"]}]}
+"""Bucket policy of anonymous reads (as in `archive/README.md`)"""
+
+class FakeBucket:
+    """Archive bucket on moto, with helpers to seed and inspect objects"""
+
+    def __init__(self,name:str="test-archive",region:str="us-west-2"):
+        import boto3 # pylint: disable=import-outside-toplevel
+        self.name = name
+        self.client = boto3.client("s3",region_name=region)
+        self.client.create_bucket(Bucket=name,CreateBucketConfiguration={"LocationConstraint":region})
+        self.client.put_bucket_policy(Bucket=name,
+            Policy=json.dumps(PUBLIC_READ).replace("{name}",name))
+
+    def seed(self,files:dict[str,bytes]):
+        """Put objects, by archive path (`archive/{kind}/...`) or key"""
+        for path,data in files.items():
+            key = path[len("archive/"):] if path.startswith("archive/") else path
+            self.client.put_object(Bucket=self.name,Key=key,Body=data)
+
+    def files(self) -> dict[str,bytes]:
+        """Contents of every object, by archive path"""
+        result = {}
+        for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.name):
+            for item in page.get("Contents",[]):
+                result["archive/"+item["Key"]] = self.client.get_object(Bucket=self.name,
+                    Key=item["Key"])["Body"].read()
+        return result
+
+    def metadata(self,path:str) -> dict:
+        """Metadata of an object, by archive path"""
+        return self.client.head_object(Bucket=self.name,Key=path[len("archive/"):])["Metadata"]
+
+@pytest.fixture(name="bucket")
+def fixture_bucket(monkeypatch):
+    """Fake archive bucket used by every `archive.storage.Bucket()` in the test"""
+    from moto import mock_aws # pylint: disable=import-outside-toplevel
+    for name in ["AWS_PROFILE","AWS_SESSION_TOKEN","ARCHIVE_ENDPOINT"]:
+        monkeypatch.delenv(name,raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID","testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY","testing")
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE",os.devnull)
+    monkeypatch.setenv("AWS_CONFIG_FILE",os.devnull)
+    monkeypatch.setenv("ARCHIVE_BUCKET","test-archive")
+    monkeypatch.setenv("ARCHIVE_REGION","us-west-2")
+    with mock_aws():
+        yield FakeBucket()

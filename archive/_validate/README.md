@@ -4,32 +4,38 @@ Validation
 ## File contracts (CI)
 
 Does every archived file have the shape its name promises? This check runs
-in CI on every pull request that changes data (`validate-data.yaml`) and
-after each scheduled update (`update-archive.yaml`):
+in CI weekly and on demand (`validate-data.yaml`) and after each scheduled
+update for the updated state (`update-archive.yaml`), reading the bucket
+anonymously:
 
-	python3 -m archive._validate.validate_files --pr NUMBER
-	python3 -m archive._validate.validate_files --branch BRANCH PATH ...
+	python3 -m archive._validate.validate_files --bucket -s ST [-k KIND] [-y YEAR]
+	python3 -m archive._validate.validate_files --bucket PATH ...
 	python3 -m archive._validate.validate_files --local FILE ...
 
-Add `-d` (`--debug`) to see the traceback of an error that stops the check.
+`-s`, `-k` and `-y` take lists and ranges (`-s RI,ME-NH -y 2018-2020`). Add
+`-d` (`--debug`) to see the traceback of an error that stops the check.
 
 ### Inputs
 
 | Input | File | Basis |
 | ----- | ---- | ----- |
-| changed data files | pull request files (GitHub API) | read at the PR head through the contents API |
+| archived data files | the archive bucket (`DESIGN.md` decision 20) | listed per state and kind, read anonymously |
 | county list | `fips.counties.Counties` | `archive.regions` |
 
 ### Procedure
 
-1. List the pull request's files (`validate_files.pr_files`, 100 per page,
-   up to GitHub's 3,000-file limit).
-2. Fail on any removed or renamed file under `archive/weather/` or
-   `archive/loads/` (`DESIGN.md` decision 8).
-3. Read each added or modified data file at the head and check it with
-   `contracts.check`: name, state and county, gzip, columns, one UTC row per
-   hour of its year(s), no missing `elec_total_MW`. A damaged gzip file (CRC check failed,
-   truncated) fails with an error naming the file.
+1. List the bucket's files of each selected state and kind
+   (`validate_files.bucket_files`), keeping the selected years (files
+   without a year in their name, such as the 2018 reference loads, are
+   always kept), or take the PATHs given.
+2. Read each file and check it with `contracts.check`: name, state and
+   county, gzip, columns, one UTC row per hour of its year(s), no missing
+   `elec_total_MW`. A damaged gzip file (CRC check failed, truncated) fails
+   with an error naming the file.
+
+Deletions cannot happen through the package (`archive.storage.Bucket` has
+no delete operation) and are denied by the writer policy
+(`archive/README.md`), so they are not checked here.
 
 ### Results
 

@@ -3,7 +3,14 @@
 - [x] Replace the arras module template with the `archive` package (this PR)
 - [x] `DESIGN.md` draft 1 (agree on it, then mark agreed)
 - [ ] Create the `approved` and `priority: *` labels and enable GitHub Pages (source: GitHub Actions)
-- [ ] Add the `NSRDB_CREDENTIALS` secret for `update-archive.yaml`
+- [ ] Add the `NSRDB_CREDENTIALS` and `AWS_ROLE_ARN` secrets for `update-archive.yaml`
+
+# Bucket (archive/README.md)
+
+- [ ] Choose the data license (e.g., CC BY 4.0)
+- [ ] Apply to the AWS Open Data Sponsorship Program; write the Registry of Open Data YAML and tutorial notebook
+- [ ] Create the dedicated AWS account and the bucket (versioning, lifecycle, public read policy)
+- [ ] Writer policy, maintainer SSO permission set, GitHub OIDC role
 - [ ] First release (`YEAR.MONTH.0`)
 
 # Data
@@ -17,7 +24,7 @@
 
 # Sibling packages
 
-- [ ] eudoxys/cache: read `eudoxys/archive` (then `eudoxys/wecc`) through the GitHub API (decision 14)
+- [ ] eudoxys/cache: read the archive bucket anonymously over HTTPS (then `eudoxys/wecc`) (decision 14)
 
 # Planned
 

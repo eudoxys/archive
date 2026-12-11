@@ -5,16 +5,16 @@ Syntax
 
     archive COMMAND [-h] [--version] [-d] [-v] [-w] [OPTIONS ...]
     archive states [-i IC] [-c|--counties] [--write FILE]
-    archive status [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-m|--missing]
+    archive status [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-B BUCKET] [-m|--missing]
     archive weather ST YEAR [-r|--refresh] [-q|--quiet] [-f|--folder FOLDER]
     archive loads ST YEAR [-r|--refresh] [-q|--quiet] [-f|--folder FOLDER]
     archive clusters IC [-K K] [-r|--refresh] [--output FILE]
-    archive push [PATH ...] [-f|--folder FOLDER] [-b BRANCH] [-m MESSAGE] [-n|--dry-run]
-    archive upload [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-C CACHEDIR] [-n|--dry-run]
-    archive fix [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-C CACHEDIR] [--rebuild] [--remove] [-n|--dry-run]
-    archive import [-i IC] [-s ST ...] [-k KIND ...] [-b BRANCH] [--no-package-files] [-n|--dry-run]
-    archive update [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-r] [-f FOLDER] [-n|--dry-run]
-    archive get PACKAGE/PATH [-b BRANCH] [-o FILE]
+    archive push [PATH ...] [-f|--folder FOLDER] [-B BUCKET] [-m MESSAGE] [-n|--dry-run]
+    archive upload [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-B BUCKET] [-C CACHEDIR] [-n|--dry-run]
+    archive fix [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-B BUCKET] [-C CACHEDIR] [--rebuild] [--remove] [-n|--dry-run]
+    archive import [-i IC] [-s ST ...] [-k KIND ...] [-B BUCKET] [-r|--refresh] [--no-package-files] [-n|--dry-run]
+    archive update [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-B BUCKET] [-r] [-f FOLDER] [-n|--dry-run]
+    archive get PACKAGE/PATH [-B BUCKET] [-o FILE]
 
 Positional arguments
 --------------------
@@ -27,7 +27,7 @@ Positional arguments
       `archive.regions`)
 
     - `status`: count the files each selected state, kind and year
-      requires and how many are missing from a branch of the archive, or
+      requires and how many are missing from the archive, or
       with `--missing` list the missing files (see `archive.remote.status`)
 
     - `weather`: build the county weather files of a state and year in a
@@ -39,14 +39,12 @@ Positional arguments
     - `clusters`: compute the estimator clusters of the EAST or ERCOT
       counties and update `archive/clusters.csv` (see `archive.clusters`)
 
-    - `push`: upload local files to a branch of the archive through the
-      GitHub API, one commit per kind and state (and per 200 files),
-      never deleting a file
-      (see `archive.remote.push`)
+    - `push`: upload local files to the archive bucket, by kind and
+      state, never deleting a file (see `archive.remote.push`)
 
     - `upload`: upload the weather and load files found in the local `cache`
       folder (`CACHEDIR/{kind}/{version}/ST/COUNTY/NAME`, latest version) to
-      a branch of the archive through the GitHub API, for the selected
+      the archive bucket, for the selected
       states, years and kinds, or everything found when none are given;
       each file is checked against its contract first, and files that
       break it are reported and not uploaded (see `archive.remote.upload`)
@@ -54,24 +52,29 @@ Positional arguments
     - `fix`: find the files of the local `cache` folder (every cache
       version) that fail their gzip CRC check, for the selected states,
       years and kinds, or everything found, and replace each, atomically,
-      with the first good copy: the archive's (branch `main` by default),
+      with the first good copy: the archive's,
       then `eudoxys/wecc`'s, then with `--rebuild` one rebuilt from NSRDB or
       `loads`; with `--remove` a file that cannot be repaired is deleted so
       it is built again when next needed (see `archive.remote.fix`)
 
-    - `import`: copy the archived files of `eudoxys/wecc` to a branch of the
-      archive through the GitHub API (see `archive.remote.copy`)
+    - `import`: copy the archived files of `eudoxys/wecc` (read through the
+      GitHub API) to the archive bucket, those missing from it, or with
+      `--refresh` all of them (see `archive.remote.copy`)
 
     - `update`: for each selected state, find the missing files, build
-      them, and push them (see `archive.remote.update`)
+      them, and upload them (see `archive.remote.update`)
 
-    - `get`: download one archived file through the GitHub API
+    - `get`: download one archived file from the bucket (anonymous)
+
+`push`, `upload`, `import` and `update` write the bucket and need AWS
+credentials (see `archive.storage` and `archive/README.md`); the other
+commands need none.
 
 Optional arguments
 ------------------
 
-  - `-b|--branch BRANCH`: branch read (`status`, `get`; default `main`) or
-    written (`push`, `import`, `update`; default `archive-update`)
+  - `-B|--bucket BUCKET`: archive S3 bucket (default `ARCHIVE_BUCKET`,
+    else `eudoxys-archive`; region `ARCHIVE_REGION`, else `us-west-2`)
 
   - `-C|--cachedir CACHEDIR`: `cache` folder `upload` reads (default the
     `cache` package folder)
@@ -102,7 +105,7 @@ Optional arguments
     `AL-GA` (repeatable; ranges and lists combine, e.g., `RI,ME-NH`)
 
   - `-v|--verbose`: show progress on standard error as files are listed,
-    read, built, uploaded, and committed (one line per file or step)
+    read, built, and uploaded (one line per file or step)
 
   - `--version`: show the package version and exit
 
@@ -117,16 +120,18 @@ Description
 
 `eudoxys/archive` holds hourly county weather and load data for the
 contiguous United States, in the WECC, Eastern, and ERCOT interconnections,
-for the Eudoxys `cache` package. A file is archived at
+for the Eudoxys `cache` package, in a public AWS S3 bucket sponsored by the
+AWS Open Data Sponsorship Program. A file has the archive path
 
     archive/{package}/{path}
 
-where `package` is the `cache` package name (`weather` or `loads`) and
-`path` is the cache path, so that
+and the object key `{package}/{path}`, where `package` is the `cache`
+package name (`weather` or `loads`) and `path` is the cache path, so that
 
     Cache(["NY","Albany","W_2023.csv.gz"],package="weather")
 
-is the archived file `archive/weather/NY/Albany/W_2023.csv.gz`.
+is the archived file `archive/weather/NY/Albany/W_2023.csv.gz`, downloaded
+from `https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/NY/Albany/W_2023.csv.gz`.
 
 Given a state `ST` of any of the three interconnections, a county `COUNTY`
 of that state (the `fips` name with spaces replaced by underscores), and a
@@ -151,14 +156,15 @@ year `YYYY`, the archive is expected to hold, once updated:
      bytes.
 
   5. **Additivity.** Updates add or replace files; no update deletes a file,
-     including files outside the local working copy.
+     and the bucket keeps earlier versions of replaced files for 90 days.
 
   6. **Compatibility.** Files that also exist in `eudoxys/wecc` have the
      same names and contents there and here.
 
-All access to the archive's files in GitHub goes through the GitHub REST
-API (see `archive.github`), with the token in `GITHUB_TOKEN` or
-`~/.github/token`; reads work without a token at a low rate. Building
+The archive is read anonymously and written with AWS credentials (see
+`archive.storage`). `eudoxys/wecc` is read through the GitHub REST API (see
+`archive.github`), with the optional token in `GITHUB_TOKEN` or
+`~/.github/token`. Building
 weather and loads needs NSRDB credentials in `~/.nsrdb/credentials.json`.
 
 What is not promised
@@ -195,7 +201,7 @@ flowchart LR
     stock[(ResStock/ComStock)] --> loads[loads package] --> R[archive/loads/ST/COUNTY/R, C, T]
     W --> estimator[loads.estimator] --> E[archive/loads/ST/COUNTY/Estimate_YYYY]
     clusters[clusters.csv] --> estimator
-    W & R & E -->|GitHub API| cache[cache.Cache]
+    W & R & E -->|S3 bucket, HTTPS| cache[cache.Cache]
 ```
 
 Citation

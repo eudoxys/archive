@@ -1,15 +1,17 @@
 """Archive status, upload, import and update
 
-Compares the files in the archive repository with the files each county
+Compares the files in the archive bucket with the files each county
 requires, uploads files built locally, copies files from `eudoxys/wecc`,
-and runs the whole update (status, build, upload) state by state. Every
-GitHub access goes through `archive.github.Repo` (the REST API), and
-uploads never delete files (`DESIGN.md` decisions 6 and 8).
+and runs the whole update (status, build, upload) state by state. The data
+are in the S3 bucket of `archive.storage.Bucket` (`DESIGN.md` decision
+20): reads are anonymous, uploads need AWS credentials and never delete
+files (decision 8). `eudoxys/wecc` is read through the GitHub REST API
+(`archive.github.Repo`, decision 6).
 
 Examples
 --------
 
-Which 2024 weather files are missing in Nevada (no token needed):
+Which 2024 weather files are missing in Nevada (no credentials needed):
 
     from archive import remote
     data = remote.status(states=["NV"],years=[2024],kinds=["weather"])
@@ -17,7 +19,7 @@ Which 2024 weather files are missing in Nevada (no token needed):
 
 Upload the files built locally with `archive weather NV 2025`:
 
-    remote.push(branch="archive-update")
+    remote.push()
 
 Add the missing 2025 weather files of the ERCOT states and upload them:
 
@@ -26,12 +28,15 @@ Add the missing 2025 weather files of the ERCOT states and upload them:
 Caveats
 -------
 
-  - `status()` lists each state folder with one recursive git trees call
-    per package and state, plus a few calls to find the folder, so a full
-    US status costs a few hundred API requests (use a token).
+  - `status()` lists each state folder with one S3 listing per package
+    and state (one request per 1000 files).
 
-  - `copy()` downloads only files whose blob SHA differs between the two
-    repositories, so re-running an import is cheap.
+  - Uploads skip files whose MD5 matches the object's ETag, so re-running
+    an upload is cheap.
+
+  - `copy()` copies only the files missing from the bucket (all of them
+    with `refresh`, still skipping identical contents), so re-running an
+    import is cheap.
 """
 
 import io
@@ -46,12 +51,14 @@ import datetime as dt
 import pandas as pd
 
 from archive import regions
-from archive.github import Repo, blob_sha
+from archive.github import Repo
+from archive.storage import Bucket, md5
 
 _logger = logging.getLogger(__file__)
 
 ROOT = "archive"
-"""Folder of the archived data in the repository (`archive/{package}/{path}`)"""
+"""Root of the paths of archived files (`archive/{package}/{path}`, the
+object key `{package}/{path}` in the bucket)"""
 
 DATADIR = os.path.dirname(__file__)
 """Default local data folder, holding `weather/` and `loads/` (the
@@ -62,9 +69,6 @@ KINDS = ["weather","loads"]
 
 FIRST_MAINTAINED_YEAR = 2018
 """First year `update()` maintains by default (`DESIGN.md` decision 10)"""
-
-DEFAULT_BRANCH = "archive-update"
-"""Branch uploads go to by default (`DESIGN.md` decision 9)"""
 
 SOURCE = ("eudoxys","wecc","wecc")
 """Owner, name and data folder of the repository `copy()` imports from"""
@@ -122,7 +126,7 @@ def required(state:str,year:int,kind:str) -> list[tuple[str,str]]:
     -------
 
       - `list[tuple[str,str]]`: `(county,path)` of each required file, where
-        `path` is the file's path in the repository
+        `path` is the file's archive path (`archive/{kind}/...`)
     """
     if kind not in KINDS:
         raise ValueError(f"{kind=} is not valid (valid kinds are {', '.join(KINDS)})")
@@ -141,8 +145,7 @@ def status( # pylint: disable=too-many-arguments
         states:list[str]|None=None,
         years:list[int]|None=None,
         kinds:list[str]|None=None,
-        branch:str="main",
-        repo:Repo|None=None,
+        bucket:Bucket|None=None,
         ) -> pd.DataFrame:
     """Compare the archive with the files the selected counties require
 
@@ -159,9 +162,7 @@ def status( # pylint: disable=too-many-arguments
 
       - `kinds`: packages (default `KINDS`)
 
-      - `branch`: branch to compare with
-
-      - `repo`: archive repository (default `Repo()`)
+      - `bucket`: archive bucket (default `Bucket()`)
 
     Returns
     -------
@@ -169,14 +170,14 @@ def status( # pylint: disable=too-many-arguments
       - `pandas.DataFrame`: one row per required file with the columns
         `state`, `county`, `kind`, `year`, `path`, and `exists`
     """
-    repo = repo or Repo()
+    bucket = bucket or Bucket()
     years = years or list(range(FIRST_MAINTAINED_YEAR,last_year()+1))
     kinds = kinds or KINDS
     rows = []
     for state in _select_states(interconnection,states):
         for kind in kinds:
-            _logger.info(f"checking {kind} {state} in {branch}")
-            found = repo.list_files(f"{ROOT}/{kind}/{state}",branch)
+            _logger.info(f"checking {kind} {state} in {bucket}")
+            found = bucket.list_files(f"{ROOT}/{kind}/{state}")
             for year in years:
                 for county,path in required(state,year,kind):
                     rows.append([state,county,kind,year,path,path in found])
@@ -197,7 +198,7 @@ def local_files(folder:str|None=None,paths:list[str]|None=None) -> dict[str,str]
     Returns
     -------
 
-      - `dict[str,str]`: local path of each file, by path in the repository
+      - `dict[str,str]`: local path of each file, by archive path
         (`archive/{kind}/...`)
     """
     folder = os.path.abspath(folder or DATADIR)
@@ -226,16 +227,14 @@ def _groups(files:dict[str,str|bytes]) -> dict[str,dict]:
         result.setdefault(key,{})[path] = item
     return result
 
-def push( # pylint: disable=too-many-arguments
+def push(
         folder:str|None=None,
         paths:list[str]|None=None,
-        branch:str=DEFAULT_BRANCH,
         message:str|None=None,
-        repo:Repo|None=None,
+        bucket:Bucket|None=None,
         dry_run:bool=False,
         ) -> pd.DataFrame:
-    """Upload local data files to the archive, one commit per kind and state
-    and per 200 files
+    """Upload local data files to the archive, by kind and state
 
     Arguments
     ---------
@@ -244,47 +243,46 @@ def push( # pylint: disable=too-many-arguments
 
       - `paths`: only these files or folders (see `local_files()`)
 
-      - `branch`: branch to commit to (created from `main` if needed)
+      - `message`: description stored with the objects (default
+        `Update KIND ST`)
 
-      - `message`: commit message (default `Update KIND ST`)
-
-      - `repo`: archive repository (default `Repo()`)
+      - `bucket`: archive bucket (default `Bucket()`)
 
       - `dry_run`: list what would be uploaded without uploading
 
     Returns
     -------
 
-      - `pandas.DataFrame`: one row per commit group with the columns
-        `group`, `files` (local files found), and `commit` (SHA, `None` when
-        nothing changed or `dry_run`)
+      - `pandas.DataFrame`: one row per kind and state with the columns
+        `group`, `files` (local files found), and `uploaded` (files whose
+        contents were new or changed; 0 with `dry_run`)
 
-    Files already in the branch with the same contents are not uploaded,
+    Files already in the bucket with the same contents are not uploaded,
     and no file is ever deleted (`DESIGN.md` decision 8).
     """
-    repo = repo or Repo()
+    bucket = bucket or Bucket()
     rows = []
     for group,files in _groups(local_files(folder,paths)).items():
-        commit = None
+        uploaded = 0
         if not dry_run:
             contents = {}
             for path,name in files.items():
                 _logger.info(f"reading {name}")
                 with open(name,"rb") as fh:
                     contents[path] = fh.read()
-            commit = repo.push(contents,branch,message or f"Update {group}")
-            _logger.info(f"{group}: {len(files)} files, commit {commit}")
-        rows.append([group,len(files),commit])
-    return pd.DataFrame(rows,columns=["group","files","commit"])
+            uploaded = len(bucket.push(contents,message or f"Update {group}"))
+            _logger.info(f"{group}: {len(files)} files, {uploaded} uploaded")
+        rows.append([group,len(files),uploaded])
+    return pd.DataFrame(rows,columns=["group","files","uploaded"])
 
 def copy( # pylint: disable=too-many-arguments,too-many-locals
         interconnection:str|None=None,
         states:list[str]|None=None,
         kinds:list[str]|None=None,
-        branch:str=DEFAULT_BRANCH,
-        repo:Repo|None=None,
+        bucket:Bucket|None=None,
         source:Repo|None=None,
         package_files:bool=True,
+        refresh:bool=False,
         dry_run:bool=False,
         ) -> pd.DataFrame:
     """Import files from `eudoxys/wecc` (`DESIGN.md` decision 13)
@@ -298,47 +296,51 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
 
       - `kinds`: packages (default `KINDS`)
 
-      - `branch`: branch to commit to
-
-      - `repo`: archive repository (default `Repo()`)
+      - `bucket`: archive bucket (default `Bucket()`)
 
       - `source`: source repository (default `Repo(*SOURCE[:2])`)
 
       - `package_files`: also import the package-wide `loads` files
+
+      - `refresh`: download every selected file, not only those missing
+        from the bucket (identical contents are still not uploaded)
 
       - `dry_run`: list what would be copied without copying
 
     Returns
     -------
 
-      - `pandas.DataFrame`: one row per commit group with the columns
-        `group`, `files` (source files selected), `copied` (files whose
-        contents differ in the archive), and `commit`
+      - `pandas.DataFrame`: one row per kind and state with the columns
+        `group`, `files` (source files selected), `copied` (files
+        downloaded from the source: those missing from the bucket, or all
+        of them with `refresh`; 0 with `dry_run`), `missing` (files not in
+        the bucket), and `uploaded` (files new or changed in the bucket)
     """
-    repo = repo or Repo()
+    bucket = bucket or Bucket()
     source = source or Repo(*SOURCE[:2])
     folder = SOURCE[2]
     kinds = kinds or KINDS
     selected = set(_select_states(interconnection,states))
-    compare = branch if repo.head(branch) else "main"
     rows = []
 
     def transfer(group,paths,folder):
-        found = repo.list_files(folder,compare) if " " in group else repo.files(folder,compare)
-        todo = {x:y for x,y in paths.items() if found.get(x) != y[1]}
-        commit = None
+        found = bucket.list_files(folder,recursive=" " in group)
+        missing = {x:y for x,y in paths.items() if x not in found}
+        todo = paths if refresh else missing
+        copied = uploaded = 0
         if todo and not dry_run:
             contents = {}
-            for path,(src,_) in todo.items():
-                _logger.info(f"copying {src} to {path}")
+            for path,src in todo.items():
+                _logger.info(f"copying {source.owner}/{source.name}/{src} to {path}")
                 data = source.get(src)
                 if data is None:
                     raise RuntimeError(f"{source.owner}/{source.name} lists {src} but it could not be read "
                         "(it may have been removed since the listing; run the import again)")
                 contents[path] = data
-            commit = repo.push(contents,branch,f"Import {group} from {source.owner}/{source.name}")
-        rows.append([group,len(paths),len(todo),commit])
-        _logger.info(f"{group}: {len(paths)} files, {len(todo)} to copy, commit {commit}")
+            copied = len(contents)
+            uploaded = len(bucket.push(contents,f"Import {group} from {source.owner}/{source.name}"))
+        rows.append([group,len(paths),copied,len(missing),uploaded])
+        _logger.info(f"{group}: {len(paths)} files, {len(missing)} missing, {copied} copied, {uploaded} uploaded")
 
     for kind in kinds:
         tops = source.list_files(f"{folder}/{kind}")
@@ -346,28 +348,27 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
         for state in [x for x in states_found if x in selected]:
             prefix = f"{folder}/{kind}/{state}/"
             paths = {}
-            for path,sha in tops.items():
+            for path in tops:
                 if path.startswith(prefix) and any(re.fullmatch(x,path[len(prefix):])
                         for x in IMPORT_PATTERNS[kind]):
-                    paths[f"{ROOT}/{kind}/{state}/{path[len(prefix):]}"] = (path,sha)
+                    paths[f"{ROOT}/{kind}/{state}/{path[len(prefix):]}"] = path
             if paths:
                 transfer(f"{kind} {state}",paths,f"{ROOT}/{kind}/{state}")
         if kind == "loads" and package_files:
             prefix = f"{folder}/loads/"
-            paths = {f"{ROOT}/loads/{x[len(prefix):]}":(x,y) for x,y in tops.items()
+            paths = {f"{ROOT}/loads/{x[len(prefix):]}":x for x in tops
                 if x.startswith(prefix) and any(re.fullmatch(z,x[len(prefix):]) for z in PACKAGE_FILES)}
             if paths:
                 transfer("loads",paths,f"{ROOT}/loads")
-    return pd.DataFrame(rows,columns=["group","files","copied","commit"])
+    return pd.DataFrame(rows,columns=["group","files","copied","missing","uploaded"])
 
 def update( # pylint: disable=too-many-arguments,too-many-locals
         interconnection:str|None=None,
         states:list[str]|None=None,
         years:list[int]|None=None,
         kinds:list[str]|None=None,
-        branch:str=DEFAULT_BRANCH,
         refresh:bool=False,
-        repo:Repo|None=None,
+        bucket:Bucket|None=None,
         folder:str|None=None,
         dry_run:bool=False,
         ) -> pd.DataFrame:
@@ -379,13 +380,10 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
       - `interconnection`, `states`, `years`, `kinds`: selection, as for
         `status()` (default kinds: `weather` only, decision 15)
 
-      - `branch`: branch to compare with and commit to (if it does not
-        exist yet, `main` is compared)
-
       - `refresh`: rebuild and upload every selected file, not only the
         missing ones
 
-      - `repo`: archive repository (default `Repo()`)
+      - `bucket`: archive bucket (default `Bucket()`)
 
       - `folder`: local work folder (default a temporary folder)
 
@@ -396,24 +394,22 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
 
       - `pandas.DataFrame`: one row per state, kind and year with the
         columns `state`, `kind`, `year`, `missing`, `built`, `failed`,
-        `commit`, and `errors` (one `ST COUNTY YEAR KIND: message` per
+        `uploaded`, and `errors` (one `ST COUNTY YEAR KIND: message` per
         county that failed to build)
     """
     # pylint: disable=import-outside-toplevel
     from archive import weather as _weather
     from archive import loads as _loads
-    repo = repo or Repo()
+    bucket = bucket or Bucket()
     kinds = kinds or ["weather"]
-    compare = branch if repo.head(branch) else "main"
     rows = []
     with tempfile.TemporaryDirectory(prefix="archive-") as tmp:
         work = folder or tmp
         for state in _select_states(interconnection,states):
-            data = status(states=[state],years=years,kinds=kinds,branch=compare,repo=repo)
+            data = status(states=[state],years=years,kinds=kinds,bucket=bucket)
             for (kind,year),group in data.groupby(["kind","year"]):
                 missing = int((~group.exists).sum())
-                built = failed = 0
-                commit = None
+                built = failed = uploaded = 0
                 errors = []
                 if (missing or refresh) and not dry_run:
                     _logger.info(f"{state} {kind} {int(year)}: building {missing} missing files"
@@ -428,12 +424,12 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                     names = [x[len(ROOT)+1:] for x in paths]
                     names = [x for x in names if os.path.exists(os.path.join(work,x))]
                     if names:
-                        result = push(work,names,branch,f"Update {kind} {state} {year}",repo)
-                        commit = ",".join(x for x in result.commit if x) or None
-                rows.append([state,kind,int(year),missing,built,failed,commit,errors])
+                        result = push(work,names,f"Update {kind} {state} {year}",bucket)
+                        uploaded = int(result.uploaded.sum())
+                rows.append([state,kind,int(year),missing,built,failed,uploaded,errors])
                 _logger.info(f"{state} {kind} {year}: {missing} missing, {built} built, "
-                    f"{failed} failed, commit {commit}")
-    return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","commit","errors"])
+                    f"{failed} failed, {uploaded} uploaded")
+    return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","uploaded","errors"])
 
 CACHE_FILES = {
     "weather": r"W_(?P<year>\d{4})\.csv\.gz",
@@ -465,7 +461,7 @@ def _cache_scan( # pylint: disable=too-many-locals
         kinds:list[str]|None,
         folder:str|None,
         ) -> list[tuple[str,str]]:
-    """@private `(repository path, local path)` of every selected cache file,
+    """@private `(archive path, local path)` of every selected cache file,
     in every cache version, highest version first"""
     folder = folder or cachedir()
     kinds = kinds or KINDS
@@ -523,8 +519,8 @@ def cache_files(
     Returns
     -------
 
-      - `dict[str,str]`: local path of each file, by its path in the
-        repository (`archive/{kind}/ST/COUNTY/NAME`)
+      - `dict[str,str]`: local path of each file, by its archive path
+        (`archive/{kind}/ST/COUNTY/NAME`)
 
     The `cache` folder holds `{kind}/{version}/ST/COUNTY/NAME`. When a file
     is in several cache versions, the highest version is used. Only the
@@ -542,13 +538,11 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
         states:list[str]|None=None,
         years:list[int]|None=None,
         kinds:list[str]|None=None,
-        branch:str=DEFAULT_BRANCH,
         folder:str|None=None,
-        repo:Repo|None=None,
+        bucket:Bucket|None=None,
         dry_run:bool=False,
         ) -> pd.DataFrame:
-    """Upload local `cache` data to the archive, one commit per kind and state
-    and per 200 files
+    """Upload local `cache` data to the archive, by kind and state
 
     Arguments
     ---------
@@ -556,11 +550,9 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
       - `interconnection`, `states`, `years`, `kinds`: selection (default
         everything found in the cache; see `cache_files()`)
 
-      - `branch`: branch to commit to (created from `main` if needed)
-
       - `folder`: `cache` folder (default `cachedir()`)
 
-      - `repo`: archive repository (default `Repo()`)
+      - `bucket`: archive bucket (default `Bucket()`)
 
       - `dry_run`: check the files and report what would be uploaded
         without uploading
@@ -571,16 +563,16 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
       - `pandas.DataFrame`: one row per kind and state with the columns
         `group`, `files` (files found), `invalid` (files that break their
         contract, e.g., a gzip CRC check failure, and are not uploaded),
-        `commit` (SHA, `None` when nothing changed or `dry_run`), and
+        `uploaded` (files new or changed in the bucket; 0 with `dry_run`), and
         `errors` (one message per invalid file, naming the local file and
         what is wrong with it)
 
     Every file is checked with `archive._validate.contracts.check` before
-    it is uploaded; files already in the branch with the same contents are
+    it is uploaded; files already in the bucket with the same contents are
     not uploaded, and no file is deleted (`DESIGN.md` decision 8).
     """
     from archive._validate.contracts import check # pylint: disable=import-outside-toplevel
-    repo = repo or Repo()
+    bucket = bucket or Bucket()
     rows = []
     for group,files in _groups(cache_files(interconnection,states,years,kinds,folder)).items():
         contents = {}
@@ -597,12 +589,12 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
                 continue
             contents[path] = data
         invalid = len(errors)
-        commit = None
+        uploaded = 0
         if contents and not dry_run:
-            commit = repo.push(contents,branch,f"Upload {group} from cache")
-        rows.append([group,len(files),invalid,commit,errors])
-        _logger.info(f"{group}: {len(files)} files, {invalid} invalid, commit {commit}")
-    return pd.DataFrame(rows,columns=["group","files","invalid","commit","errors"])
+            uploaded = len(bucket.push(contents,f"Upload {group} from cache"))
+        rows.append([group,len(files),invalid,uploaded,errors])
+        _logger.info(f"{group}: {len(files)} files, {invalid} invalid, {uploaded} uploaded")
+    return pd.DataFrame(rows,columns=["group","files","invalid","uploaded","errors"])
 
 FIX_ACTIONS = ["archive","wecc","rebuilt","removed","unrepaired","damaged"]
 """Outcomes of a damaged file reported by `fix()`: replaced by the archive's
@@ -683,11 +675,10 @@ def fix( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         states:list[str]|None=None,
         years:list[int]|None=None,
         kinds:list[str]|None=None,
-        branch:str="main",
         folder:str|None=None,
         rebuild:bool=False,
         remove:bool=False,
-        repo:Repo|None=None,
+        bucket:Bucket|None=None,
         source:Repo|None=None,
         dry_run:bool=False,
         ) -> pd.DataFrame:
@@ -700,17 +691,15 @@ def fix( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         `upload()` (default everything found in the cache, in every cache
         version)
 
-      - `branch`: archive branch good copies are read from
-
       - `folder`: `cache` folder (default `cachedir()`)
 
       - `rebuild`: rebuild a file from its sources (NSRDB, `loads`) when
-        neither repository has a good copy
+        neither the archive nor `eudoxys/wecc` has a good copy
 
       - `remove`: delete a file that could not be repaired, so the package
         that uses it builds it again the next time it is needed
 
-      - `repo`: archive repository (default `Repo()`)
+      - `bucket`: archive bucket (default `Bucket()`)
 
       - `source`: fallback repository (default `eudoxys/wecc`)
 
@@ -724,13 +713,13 @@ def fix( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         `action` (one of `FIX_ACTIONS`), and `message`
 
     A damaged file is replaced, atomically, by the first good copy found:
-    the archive's copy in `branch`, then the copy in `eudoxys/wecc`, then
+    the archive's copy, then the copy in `eudoxys/wecc`, then
     (with `rebuild`) a rebuilt one. A copy is good when it passes its file
     contract (`archive._validate.contracts.check`), which includes the gzip
     check. Files that pass the gzip check are not touched.
     """
     from archive._validate.contracts import check # pylint: disable=import-outside-toplevel
-    repo = repo or Repo()
+    bucket = bucket or Bucket()
     source = source or Repo(*SOURCE[:2])
     rows = []
     for path,name in _cache_scan(interconnection,states,years,kinds,folder):
@@ -744,7 +733,7 @@ def fix( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
             rows.append([name,problem,"damaged",None])
             continue
         action,message = "unrepaired",[]
-        candidates = [("archive",lambda p=path:repo.get(p,branch)),
+        candidates = [("archive",lambda p=path:bucket.get(p)),
             ("wecc",lambda p=path:source.get(SOURCE[2]+p[len(ROOT):]))]
         if rebuild:
             candidates.append(("rebuilt",lambda p=path:_rebuild(p)))
@@ -769,8 +758,8 @@ def fix( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
         rows.append([name,problem,action,"; ".join(message) or None])
     return pd.DataFrame(rows,columns=["file","problem","action","message"])
 
-def blob(path:str) -> str:
-    """Get the git blob SHA of a local file
+def checksum(path:str) -> str:
+    """Get the MD5 of a local file
 
     Arguments
     ---------
@@ -780,7 +769,7 @@ def blob(path:str) -> str:
     Returns
     -------
 
-      - `str`: blob SHA, comparable with the SHAs of `Repo.list_files()`
+      - `str`: hex MD5, comparable with the `etag` of `Bucket.list_files()`
     """
     with open(path,"rb") as fh:
-        return blob_sha(fh.read())
+        return md5(fh.read())

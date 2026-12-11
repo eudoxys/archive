@@ -1,4 +1,4 @@
-"""Fast tests of `archive.remote` against the fake GitHub API (`conftest.py`)
+"""Fast tests of `archive.remote` against the fake bucket and GitHub API (`conftest.py`)
 
 Weather builds are replaced by synthetic data, so no NSRDB access is needed.
 """
@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from archive import remote, weather, loads
-from archive.github import Repo, blob_sha
+from archive.storage import Bucket, md5
 
 YEAR = 2020
 
@@ -39,9 +39,9 @@ def test_required():
     with pytest.raises(ValueError):
         remote.required("NV",YEAR,"solar")
 
-def test_status(github): # pylint: disable=redefined-outer-name
-    """Status marks the files the branch has"""
-    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
+def test_status(bucket): # pylint: disable=redefined-outer-name
+    """Status marks the files the bucket has"""
+    bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
     data = remote.status(states=["RI"],years=[YEAR,2021],kinds=["weather"])
     assert len(data) == 10 and data.exists.sum() == 1
     assert data[data.exists].path.iloc[0] == "archive/weather/RI/Kent/W_2020.csv.gz"
@@ -62,21 +62,24 @@ def test_local_files(tmp_path):
     assert remote.local_files(str(tmp_path),["weather/RI/Kent/W_2020.csv.gz"]) == found
     assert remote.local_files(str(tmp_path),[str(tmp_path/"other")]) == {}
 
-def test_push(github,tmp_path): # pylint: disable=redefined-outer-name
-    """Local files are pushed, one commit per kind and state"""
+def test_push(bucket,tmp_path): # pylint: disable=redefined-outer-name
+    """Local files are uploaded by kind and state; unchanged ones are skipped"""
     for state,county in [("RI","Kent"),("NV","Clark")]:
         (tmp_path/"weather"/state/county).mkdir(parents=True)
         (tmp_path/"weather"/state/county/"W_2020.csv.gz").write_bytes(state.encode())
     (tmp_path/"loads").mkdir()
     (tmp_path/"loads"/"industry.csv.gz").write_bytes(b"i")
-    assert remote.push(str(tmp_path),dry_run=True).commit.isna().all()
+    bucket.seed({"archive/weather/UT/Iron/W_2020.csv.gz":b"other"})
+    assert (remote.push(str(tmp_path),dry_run=True).uploaded == 0).all()
     data = remote.push(str(tmp_path))
-    assert list(data.group) == ["loads","weather NV","weather RI"] and data.commit.notna().all()
-    files = github.repo().files(remote.DEFAULT_BRANCH)
-    assert files["archive/weather/RI/Kent/W_2020.csv.gz"] == b"RI" and files["README.md"]
-    assert remote.push(str(tmp_path)).commit.isna().all(), "unchanged files make no commit"
+    assert list(data.group) == ["loads","weather NV","weather RI"] and data.uploaded.tolist() == [1,1,1]
+    files = bucket.files()
+    assert files["archive/weather/RI/Kent/W_2020.csv.gz"] == b"RI"
+    assert files["archive/weather/UT/Iron/W_2020.csv.gz"] == b"other", "files not pushed are kept"
+    assert bucket.metadata("archive/weather/RI/Kent/W_2020.csv.gz") == {"archive-message":"Update weather RI"}
+    assert (remote.push(str(tmp_path)).uploaded == 0).all(), "unchanged files are not uploaded"
 
-def test_copy(github): # pylint: disable=redefined-outer-name
+def test_copy(github,bucket): # pylint: disable=redefined-outer-name
     """Selected eudoxys/wecc files are imported; others are not"""
     weather_file = _gz("x")
     github.repo("eudoxys","wecc").seed({
@@ -93,9 +96,10 @@ def test_copy(github): # pylint: disable=redefined-outer-name
         "wecc/weather/AZ/Apache/W_2020.csv.gz":b"az",
         })
     data = remote.copy(states=["NV"],dry_run=True)
-    assert data.commit.isna().all() and data.copied.sum() == 7
+    assert data.copied.sum() == 0 and data.missing.sum() == 7 and data.uploaded.sum() == 0
     data = remote.copy(states=["NV"])
-    files = github.repo().files(remote.DEFAULT_BRANCH)
+    assert data.uploaded.sum() == 7
+    files = bucket.files()
     assert sorted(x for x in files if x.startswith("archive/")) == [
         "archive/loads/NV/Clark/Estimate_2018-2022.csv.gz",
         "archive/loads/NV/Clark/R.csv.gz",
@@ -107,29 +111,30 @@ def test_copy(github): # pylint: disable=redefined-outer-name
         ]
     assert files["archive/weather/NV/Clark/W_2020.csv.gz"] == weather_file
     assert remote.copy(states=["NV"]).copied.sum() == 0, "a second import copies nothing"
+    data = remote.copy(states=["NV"],refresh=True)
+    assert data.copied.sum() == 7 and data.uploaded.sum() == 0, "refresh reads all, uploads only changes"
 
-def test_update(github,stub_weather): # pylint: disable=redefined-outer-name
+def test_update(bucket,stub_weather): # pylint: disable=redefined-outer-name
     """Missing weather files are built and pushed; existing ones are not rebuilt"""
     data = remote.update(states=["RI"],years=[YEAR],dry_run=True)
     assert data.missing.tolist() == [5] and not stub_weather
-    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
+    bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
     data = remote.update(states=["RI"],years=[YEAR])
-    assert data.missing.tolist() == [4] and data.built.tolist() == [5] and data.commit.notna().all()
-    files = github.repo().files(remote.DEFAULT_BRANCH)
+    assert data.missing.tolist() == [4] and data.built.tolist() == [5] and data.uploaded.tolist() == [4]
+    files = bucket.files()
     assert files["archive/weather/RI/Kent/W_2020.csv.gz"] == b"x", "existing files are not replaced"
     assert len([x for x in files if x.startswith("archive/weather/RI/")]) == 5
     data = remote.update(states=["RI"],years=[YEAR])
-    assert data.missing.tolist() == [0] and data.commit.isna().all()
+    assert data.missing.tolist() == [0] and data.uploaded.tolist() == [0]
 
-def test_blob(tmp_path):
-    """Local blob SHAs are git's"""
+def test_checksum(tmp_path):
+    """Local checksums are the MD5 that S3 gives as the ETag"""
     (tmp_path/"x").write_bytes(b"hello\n")
-    assert remote.blob(str(tmp_path/"x")) == blob_sha(b"hello\n")
+    assert remote.checksum(str(tmp_path/"x")) == md5(b"hello\n") == "b1946ac92492d2347c6235b4d2611184"
 
-def test_repo_default_is_archive(github): # pylint: disable=redefined-outer-name
-    """The default repository is eudoxys/archive on the API"""
-    repo = Repo()
-    assert (repo.owner,repo.name) == ("eudoxys","archive") and repo.api == github.url
+def test_bucket_default(bucket): # pylint: disable=redefined-outer-name
+    """The default bucket comes from ARCHIVE_BUCKET"""
+    assert Bucket().name == bucket.name
     assert remote.last_year() >= 2025
     assert os.path.isdir(remote.DATADIR)
 
@@ -188,13 +193,13 @@ def test_cache_files(cachedir):
     with pytest.raises(ValueError):
         remote.cache_files(kinds=["solar"],folder=str(cachedir))
 
-def test_upload(github,cachedir): # pylint: disable=redefined-outer-name
+def test_upload(bucket,cachedir): # pylint: disable=redefined-outer-name
     """Valid cache files are uploaded, invalid ones reported, unchanged ones skipped"""
     data = remote.upload(states=["RI"],folder=str(cachedir),dry_run=True)
-    assert data.commit.isna().all() and data.invalid.sum() == 1
+    assert (data.uploaded == 0).all() and data.invalid.sum() == 1
     data = remote.upload(states=["RI"],folder=str(cachedir))
-    assert list(data.group) == ["loads RI","weather RI"] and data.commit.notna().all()
-    files = github.repo().files(remote.DEFAULT_BRANCH)
+    assert list(data.group) == ["loads RI","weather RI"] and data.uploaded.tolist() == [2,2]
+    files = bucket.files()
     assert sorted(x for x in files if x.startswith("archive/")) == [
         "archive/loads/RI/Kent/Estimate_2020.csv.gz",
         "archive/loads/RI/Kent/R.csv.gz",
@@ -202,9 +207,9 @@ def test_upload(github,cachedir): # pylint: disable=redefined-outer-name
         "archive/weather/RI/Kent/W_2021.csv.gz",
         ]
     assert files["archive/weather/RI/Kent/W_2020.csv.gz"] == _weather_gz(2020)
-    assert remote.upload(states=["RI"],folder=str(cachedir)).commit.isna().all()
+    assert (remote.upload(states=["RI"],folder=str(cachedir)).uploaded == 0).all()
 
-def test_upload_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-name
+def test_upload_cli(bucket,cachedir,capsys): # pylint: disable=redefined-outer-name
     """`archive upload` reports each group; invalid files make exit code 1"""
     from archive.cli import main # pylint: disable=import-outside-toplevel
     assert main(["upload","-C",str(cachedir),"-s","NV"]) == 0
@@ -217,14 +222,14 @@ def test_upload_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-n
     assert main(["upload","-C",str(cachedir/"empty")]) == 0
     assert "no cache files to upload in" in capsys.readouterr().out
 
-def test_upload_damaged(github,cachedir,capsys): # pylint: disable=redefined-outer-name,unused-argument
+def test_upload_damaged(bucket,cachedir,capsys): # pylint: disable=redefined-outer-name,unused-argument
     """A cache file that fails its gzip CRC check is named in the error and not uploaded"""
     from archive.cli import main # pylint: disable=import-outside-toplevel
     good = _weather_gz(2020)
     bad = cachedir/"weather"/"1"/"NV"/"Clark"/"W_2020.csv.gz"
     bad.write_bytes(good[:-8] + bytes(4) + good[-4:])
     data = remote.upload(states=["NV"],folder=str(cachedir))
-    assert data.invalid.tolist() == [1] and data.commit.isna().all()
+    assert data.invalid.tolist() == [1] and data.uploaded.tolist() == [0]
     assert data.errors[0][0].startswith(f"{bad}: archive/weather/NV/Clark/W_2020.csv.gz is a damaged gzip file")
     assert main(["upload","-C",str(cachedir),"-s","NV"]) == 1
     err = capsys.readouterr().err
@@ -242,7 +247,7 @@ def test_gzip_error():
     assert remote.gzip_error(good[:50])
     assert remote.gzip_error(b"plain") == "not a gzip file"
 
-def test_fix(github,cachedir,monkeypatch): # pylint: disable=redefined-outer-name
+def test_fix(github,bucket,cachedir,monkeypatch): # pylint: disable=redefined-outer-name
     """Damaged cache files are replaced from the archive, then wecc, then rebuilt or removed"""
     good20,good21 = _weather_gz(2020),_weather_gz(2021)
     kent20 = cachedir/"weather"/"1"/"RI"/"Kent"/"W_2020.csv.gz"
@@ -251,7 +256,7 @@ def test_fix(github,cachedir,monkeypatch): # pylint: disable=redefined-outer-nam
     estimate = cachedir/"loads"/"3"/"RI"/"Kent"/"Estimate_2020.csv.gz"
     for path in [kent20,kent21,clark,estimate]:
         path.write_bytes(_damage(path.read_bytes()))
-    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":good20,
+    bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":good20,
         "archive/weather/NV/Clark/W_2020.csv.gz":_damage(good20)}) # archive copy damaged too
     github.repo("eudoxys","wecc").seed({"wecc/weather/NV/Clark/W_2020.csv.gz":good20})
 
@@ -294,7 +299,7 @@ def test_rebuild(monkeypatch,tmp_path):
     assert gzip.decompress(remote._rebuild("archive/loads/NV/Clark/Estimate_2020.csv.gz")).startswith(b"timestamp") # pylint: disable=protected-access
     assert tmp_path
 
-def test_fix_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-name
+def test_fix_cli(github,bucket,cachedir,capsys): # pylint: disable=redefined-outer-name
     """`archive fix` lists each damaged file and its outcome; unrepaired ones exit 1"""
     from archive.cli import main # pylint: disable=import-outside-toplevel
     assert main(["fix","-C",str(cachedir)]) == 0
@@ -305,15 +310,23 @@ def test_fix_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-name
     captured = capsys.readouterr()
     assert f"{kent}: CRC check failed" in captured.out and "damaged" in captured.out
     assert f"ERROR [archive]: {kent}: CRC check failed" in captured.err
-    github.repo().seed({"archive/weather/RI/Kent/W_2021.csv.gz":_weather_gz(2021)})
+    bucket.seed({"archive/weather/RI/Kent/W_2021.csv.gz":_weather_gz(2021)})
     assert main(["fix","-C",str(cachedir),"-s","RI"]) == 0
     assert ": archive" in capsys.readouterr().out
 
-def test_upload_bad_token(github,cachedir,capsys): # pylint: disable=redefined-outer-name
-    """A rejected token gives one complete error line naming the token to check"""
+def test_upload_no_credentials(bucket,cachedir,capsys,monkeypatch): # pylint: disable=redefined-outer-name,unused-argument
+    """Without AWS credentials, an upload gives one error line saying how to set them"""
     from archive.cli import main # pylint: disable=import-outside-toplevel
-    github.fail = [(401,{},b'{\n  "message": "Bad credentials",\n  "status": "401"\n}')]
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
     assert main(["upload","-C",str(cachedir),"-s","NV"]) == 1
     err = capsys.readouterr().err
-    assert err.count("\n") == 1 and err.startswith("ERROR [archive]: GET ")
-    assert "failed (401): Bad credentials; GitHub rejected the token from the GITHUB_TOKEN environment variable" in err
+    assert err.count("\n") == 1 and "writing to s3://test-archive needs AWS credentials" in err
+    assert "archive/README.md" in err
+
+def test_wrong_bucket(bucket,capsys): # pylint: disable=redefined-outer-name,unused-argument
+    """A bucket that does not exist is named, with what to check"""
+    from archive.cli import main # pylint: disable=import-outside-toplevel
+    assert main(["status","-B","no-such-bucket","-s","RI","-y","2020"]) == 1
+    err = capsys.readouterr().err
+    assert "listing s3://no-such-bucket/weather/RI failed (NoSuchBucket)" in err and "ARCHIVE_BUCKET" in err

@@ -77,38 +77,28 @@ def test_local(tmp_path,capsys):
     assert validate_files.main(["--local",str(folder/"W_2021.csv.gz")]) == 1
     assert "1 errors" in capsys.readouterr().out
 
-def test_pr(github,capsys): # pylint: disable=redefined-outer-name
-    """--pr checks added files at the head and rejects deletions"""
-    fake = github.repo()
-    fake.seed({"archive/weather/RI/Kent/W_2020.csv.gz":_weather(2020),
-        "archive/weather/RI/Bristol/W_2020.csv.gz":_weather(2019)},"pr7")
-    files = [{"filename":"archive/weather/RI/Kent/W_2020.csv.gz","status":"added"},
-        {"filename":"README.md","status":"modified"}]
-    files += [{"filename":f"archive/x/{n}","status":"added"} for n in range(150)] # paged, not data
-    fake.pulls[7] = files
-    assert validate_files.main(["--pr","7"]) == 0
+def test_bucket(bucket,capsys): # pylint: disable=redefined-outer-name
+    """--bucket checks archived paths, or the files of states, kinds and years"""
+    bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":_weather(2020),
+        "archive/weather/RI/Bristol/W_2020.csv.gz":_weather(2019),
+        "archive/weather/RI/Kent/W_2021.csv.gz":_weather(2021)})
+    assert validate_files.main(["--bucket","archive/weather/RI/Kent/W_2020.csv.gz"]) == 0
+    assert validate_files.main(["--bucket","weather/RI/Kent/W_2019.csv.gz"]) == 1
+    assert "W_2019.csv.gz: not found in s3://test-archive" in capsys.readouterr().err
+    assert validate_files.main(["--bucket","-s","RI","-k","weather","-y","2021"]) == 0
     assert "1 files checked, 0 errors" in capsys.readouterr().out
-    fake.pulls[7] = files + [{"filename":"archive/weather/RI/Bristol/W_2020.csv.gz","status":"modified"},
-        {"filename":"archive/weather/RI/Kent/W_2019.csv.gz","status":"removed"}]
-    assert validate_files.main(["--pr","7"]) == 1
-    err = capsys.readouterr().err
-    assert "removed" in err and "Bristol" in err
-    with pytest.raises(ValueError,match="not found"):
-        validate_files.pr_files(validate_files.Repo(),8)
+    assert validate_files.main(["--bucket","-s","RI"]) == 1
+    captured = capsys.readouterr()
+    assert "3 files checked, 1 errors" in captured.out and "Bristol" in captured.err
 
-def test_branch(github,capsys): # pylint: disable=redefined-outer-name
-    """--branch checks repository paths in a branch"""
-    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":_weather(2020)},"b")
-    assert validate_files.main(["--branch","b","archive/weather/RI/Kent/W_2020.csv.gz"]) == 0
-    assert validate_files.main(["--branch","b","archive/weather/RI/Kent/W_2021.csv.gz"]) == 1
-    assert "not found" in capsys.readouterr().err
-
-def test_errors(github,capsys): # pylint: disable=redefined-outer-name,unused-argument
+def test_errors(bucket,capsys): # pylint: disable=redefined-outer-name,unused-argument
     """An error that stops the check prints only its message, unless --debug"""
-    assert validate_files.main(["--pr","99"]) == 1
-    assert capsys.readouterr().err == "ERROR [validate_files]: pull request 99 not found in eudoxys/archive\n"
+    assert validate_files.main(["--bucket"]) == 1
+    assert capsys.readouterr().err == "ERROR [validate_files]: --bucket needs PATHs or states to check (-s ST)\n"
+    assert validate_files.main(["--bucket","-B","nope","-s","RI"]) == 1
+    assert "listing s3://nope/weather/RI failed (NoSuchBucket)" in capsys.readouterr().err
     with pytest.raises(ValueError):
-        validate_files.main(["--pr","99","--debug"])
+        validate_files.main(["--bucket","--debug"])
 
 def test_damaged_gzip(tmp_path,capsys):
     """A gzip CRC failure or truncation names the file that failed"""

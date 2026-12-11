@@ -1,42 +1,42 @@
 name: Data validation
 
-# Checks the contract of every archived data file a pull request adds or
-# changes, and that it deletes none (DESIGN.md decisions 4, 8 and 16). The
-# files are read through the GitHub API at the pull request head; the data
-# are never checked out.
+# Checks the contract (DESIGN.md decision 4) of the archived files in the
+# bucket, read anonymously (decisions 16 and 20): weekly for the last
+# complete year's weather, or on demand for the states, kinds and years
+# given. No credentials are needed.
 on:
-  pull_request:
-    branches: [ main ]
-    paths:
-      - "archive/weather/**"
-      - "archive/loads/**"
+  schedule:
+    - cron: "0 7 * * 1" # weekly, 07:00 UTC on Mondays
   workflow_dispatch:
     inputs:
-      pr:
-        description: "Pull request number"
-        required: true
+      states:
+        description: "States, e.g., NV or RI,ME-NH (default all)"
+        required: false
+      kinds:
+        description: "weather, loads, or weather,loads (default weather)"
+        required: false
+      years:
+        description: "Years, e.g., 2025 or 2018-2025 (default last year)"
+        required: false
 
 concurrency:
-  group: validate-data-${{ github.ref }}-${{ inputs.pr }}
+  group: validate-data
   cancel-in-progress: true
 
 permissions:
   contents: read
-  pull-requests: read
+
+env:
+  ARCHIVE_BUCKET: ${{ vars.ARCHIVE_BUCKET }}
+  ARCHIVE_REGION: ${{ vars.ARCHIVE_REGION }}
 
 jobs:
   validate-data:
     runs-on: ubuntu-24.04 # ubuntu-latest (26.04) has no python 3.12 builds yet
-    timeout-minutes: 60
+    timeout-minutes: 120
 
     steps:
     - uses: actions/checkout@v4
-      with:
-        sparse-checkout-cone-mode: false
-        sparse-checkout: |
-          /*
-          !/archive/weather/
-          !/archive/loads/
 
     - name: Setup python
       uses: actions/setup-python@v5
@@ -50,9 +50,12 @@ jobs:
         pip install --upgrade pip
         pip install .
 
-    - name: Check changed data files
+    - name: Check archived data files
       env:
-        GITHUB_TOKEN: ${{ github.token }}
-        PR: ${{ github.event.pull_request.number || inputs.pr }}
+        STATES: ${{ inputs.states }}
+        KINDS: ${{ inputs.kinds }}
+        YEARS: ${{ inputs.years }}
       run: |
-        python3 -m archive._validate.validate_files --repo "$GITHUB_REPOSITORY" --pr "$PR"
+        states=${STATES:-$(archive states | tr ' ' ',')}
+        years=${YEARS:-$(( $(date -u +%Y) - 1 ))}
+        python3 -m archive._validate.validate_files --bucket -s "$states" -k "${KINDS:-weather}" -y "$years"
