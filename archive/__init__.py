@@ -89,13 +89,16 @@ Optional arguments
   - `-i|--interconnection IC`: `WECC`, `EAST` (`EASTERN`), or `ERCOT`
     (`TEXAS`)
 
-  - `-k|--kind KIND`: `weather` or `loads` (repeat for both)
+  - `-k|--kind KIND`: `weather`, `loads`, or the list `weather,loads`
+    (repeatable)
 
   - `-n|--dry-run`: report what would be done without building or uploading
 
   - `-r|--refresh`: rebuild files that already exist
 
-  - `-s|--state ST`: state abbreviation (repeat for several)
+  - `-s|--state ST`: state abbreviation, a comma-separated list such as
+    `CA,NV`, or an alphabetical range of the states in scope such as
+    `AL-GA` (repeatable; ranges and lists combine, e.g., `RI,ME-NH`)
 
   - `-v|--verbose`: show progress on standard error as files are listed,
     read, built, uploaded, and committed (one line per file or step)
@@ -104,8 +107,9 @@ Optional arguments
 
   - `-w|--warning`: enable warning messages from python
 
-  - `-y|--year YEAR`: data year (repeat for several; default 2018 through
-    last year)
+  - `-y|--year YEAR`: data year, a comma-separated list, or an inclusive
+    range, e.g., `2018-2020,2024` (repeatable; default 2018 through last
+    year)
 
 Description
 -----------

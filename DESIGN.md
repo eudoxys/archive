@@ -135,7 +135,11 @@ Every command accepts `-v|--verbose`, which prints one progress line per
 step on standard error (folder listed, file read, built, uploaded, commit
 made), `-d|--debug`, which shows the traceback of an exception (otherwise
 only its message is printed, `ERROR [archive]: MESSAGE`, with exit code 1),
-and `-w|--warning`.
+and `-w|--warning`. The selection options `-s`, `-y` and `-k` take one
+value, a comma-separated list, or (for `-s` and `-y`) an inclusive range:
+`-s RI,ME-NH` selects RI and the states in scope from ME to NH
+alphabetically, `-y 2018-2020,2024` four years, and `-k weather,loads`
+both kinds. They can also be repeated; repeated items count once.
 
 ### Contracts
 

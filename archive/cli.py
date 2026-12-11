@@ -63,19 +63,85 @@ def _verbose(level:int=logging.INFO):
         module = importlib.import_module(f"archive.{name}")
         logging.getLogger(module.__file__).setLevel(level)
 
+def _items(text:str) -> list[str]:
+    """@private Split a comma-separated option value, dropping empty items"""
+    return [x.strip() for x in text.split(",") if x.strip()]
+
+def _states(text:str) -> list[str]:
+    """@private Parse a `-s|--state` value: `ST`, `ST,ST,...`, or `ST-ST`
+    (the states in scope from one to the other alphabetically, inclusive)"""
+    # pylint: disable=import-outside-toplevel
+    from archive import regions
+    known = regions.states()
+    result = []
+    for item in _items(text.upper()):
+        first,_,last = item.partition("-")
+        for name in [first,last] if last else [first]:
+            if name not in known:
+                raise argparse.ArgumentTypeError(f"state '{name}' in '{text}' is not in scope "
+                    f"(see `archive states` for the {len(known)} state abbreviations)")
+        if last:
+            if last < first:
+                raise argparse.ArgumentTypeError(f"state range '{item}' in '{text}' is reversed "
+                    f"(write it {last}-{first})")
+            result.extend(x for x in known if first <= x <= last)
+        else:
+            result.append(first)
+    if not result:
+        raise argparse.ArgumentTypeError(f"no state in '{text}'")
+    return result
+
+def _years(text:str) -> list[int]:
+    """@private Parse a `-y|--year` value: `YEAR`, `YEAR,YEAR,...`, or
+    `YEAR-YEAR` (inclusive)"""
+    result = []
+    for item in _items(text):
+        first,_,last = item.partition("-")
+        try:
+            first,last = int(first),int(last or first)
+        except ValueError:
+            raise argparse.ArgumentTypeError(f"year '{item}' in '{text}' is not a year "
+                "or a range of years such as 2018-2022") from None
+        if last < first:
+            raise argparse.ArgumentTypeError(f"year range '{item}' in '{text}' is reversed "
+                f"(write it {last}-{first})")
+        result.extend(range(first,last+1))
+    if not result:
+        raise argparse.ArgumentTypeError(f"no year in '{text}'")
+    return result
+
+KINDS = ["weather","loads"]
+"""Data kinds accepted by `-k|--kind`"""
+
+def _kinds(text:str) -> list[str]:
+    """@private Parse a `-k|--kind` value: `KIND` or `KIND,KIND`"""
+    result = _items(text.lower())
+    for item in result:
+        if item not in KINDS:
+            raise argparse.ArgumentTypeError(f"kind '{item}' in '{text}' is not one of {', '.join(KINDS)}")
+    if not result:
+        raise argparse.ArgumentTypeError(f"no kind in '{text}'")
+    return result
+
+def _unique(values:list|None) -> list|None:
+    """@private Drop repeated items of a selection, keeping the first"""
+    return list(dict.fromkeys(values)) if values else values
+
 def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|None=None,
         found:bool=False):
     """@private Options that select interconnection, states, years and kinds"""
     parser.add_argument("-i","--interconnection",metavar="IC",help="WECC, EAST (EASTERN), or ERCOT (TEXAS)")
-    parser.add_argument("-s","--state",action="append",type=str.upper,dest="states",metavar="ST",
-        help="state abbreviation (repeat for several)")
+    parser.add_argument("-s","--state",action="extend",type=_states,dest="states",metavar="ST",
+        help="state abbreviations: ST, a list ST,ST or an alphabetical range ST-ST, e.g., CA,NV or AL-GA "
+            "(repeat for several)")
     if years:
-        parser.add_argument("-y","--year",action="append",type=int,dest="years",metavar="YEAR",
-            help="data year (repeat for several; default "
+        parser.add_argument("-y","--year",action="extend",type=_years,dest="years",metavar="YEAR",
+            help="data years: YEAR, a list YEAR,YEAR or a range YEAR-YEAR, e.g., 2018-2020,2024 "
+                "(repeat for several; default "
                 + ("every year found)" if found else "2018 to last year)"))
-    parser.add_argument("-k","--kind",action="append",choices=["weather","loads"],dest="kinds",metavar="KIND",
-        help="data kind (repeat for several; default "
-            + ("every kind found)" if found else f"{', '.join(kinds or ['weather','loads'])})"))
+    parser.add_argument("-k","--kind",action="extend",type=_kinds,dest="kinds",metavar="KIND",
+        help="data kinds: weather, loads, or weather,loads (repeat for several; default "
+            + ("every kind found)" if found else f"{', '.join(kinds or KINDS)})"))
 
 def _branch(parser:argparse.ArgumentParser,default:str):
     """@private Branch option"""
@@ -206,6 +272,9 @@ def main(argv:list[str]|None=None) -> int:
     traceback of each county that fails to build is logged.
     """
     args = parser().parse_args(argv)
+    for name in ["states","years","kinds"]:
+        if hasattr(args,name):
+            setattr(args,name,_unique(getattr(args,name)))
     debug = getattr(args,"debug",False)
 
     logging.basicConfig(level=logging.DEBUG if debug else logging.WARNING,format="%(message)s")

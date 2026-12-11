@@ -94,6 +94,11 @@ other Eudoxys packages), for one state, year and kind, or everything found:
     archive upload -s NV -y 2025 -k weather
     archive upload
 
+States, years and kinds take comma-separated lists, and states and years
+take ranges (states alphabetically among those in scope), e.g.,
+
+    archive status -s RI,ME-NH -y 2018-2020,2024 -k weather,loads
+
 Repair cache files that fail their gzip CRC check from the archive (or
 `eudoxys/wecc`; add `--rebuild` to rebuild from the sources when neither
 has a good copy):

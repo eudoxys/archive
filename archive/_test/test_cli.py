@@ -159,3 +159,36 @@ def test_debug_county_traceback(tmp_path,monkeypatch,caplog):
     caplog.set_level("DEBUG")
     assert main(["weather","RI","2020","-d","-f",str(tmp_path)]) == 1
     assert "Traceback" in caplog.text and "download failed" in caplog.text
+
+def test_selection_lists_and_ranges(capsys):
+    """-s, -y and -k take lists and (states, years) ranges; repeats count once"""
+    from archive.cli import parser, _unique # pylint: disable=import-outside-toplevel
+    args = parser().parse_args(["status","-s","ri,CT","-s","ME-NH","-s","RI","-y","2018-2020,2024",
+        "-y","2019","-k","weather,loads"])
+    assert _unique(args.states) == ["RI","CT","ME","MI","MN","MO","MS","MT","NC","ND","NE","NH"]
+    assert _unique(args.years) == [2018,2019,2020,2024]
+    assert args.kinds == ["weather","loads"]
+    assert parser().parse_args(["upload","-s","AL-AR"]).states == ["AL","AR"], "AK is not in scope"
+    for option,value,text in [
+            ("-s","NV-CA","reversed (write it CA-NV)"),
+            ("-s","RI,ZZ","state 'ZZ' in 'RI,ZZ' is not in scope"),
+            ("-s","AK-AR","state 'AK'"),
+            ("-y","2022-2020","reversed (write it 2020-2022)"),
+            ("-y","20x","year '20x' in '20x' is not a year"),
+            ("-y",",","no year"),
+            ("-k","weather,solar","kind 'solar' in 'weather,solar' is not one of weather, loads"),
+            ]:
+        with pytest.raises(SystemExit):
+            parser().parse_args(["status",option,value])
+        assert text in capsys.readouterr().err
+
+def test_selection_unique(github,monkeypatch): # pylint: disable=redefined-outer-name,unused-argument
+    """main passes each selected state, year and kind once"""
+    from archive import remote # pylint: disable=import-outside-toplevel
+    seen = {}
+    def status(*args,**_):
+        seen["args"] = args
+        return __import__("pandas").DataFrame({"missing":[0]})
+    monkeypatch.setattr(remote,"status",status)
+    main(["status","-s","RI,RI","-y","2020,2019-2020","-k","weather,weather"])
+    assert seen["args"][1:4] == (["RI"],[2020,2019],["weather"])
