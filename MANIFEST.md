@@ -18,6 +18,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 - Add or refresh weather files: `archive update -s ST -y YEAR` (build + push), or `archive weather ST YEAR` then `archive push` (`archive/weather.py`, `archive/remote.py`)
 - Add or refresh load files: `archive update -k loads -s ST -y YEAR` (`archive/loads.py`)
 - Upload local cache data: `archive upload [-s ST] [-y YEAR] [-k KIND]` (`archive/remote.py` `upload()`)
+- Repair cache files that fail the CRC check: `archive fix [-s ST] [-y YEAR] [-k KIND] [--rebuild]` (`archive/remote.py` `fix()`)
 - Seed from `eudoxys/wecc`: `archive import [-s ST]` (`archive/remote.py` `copy()`)
 - See what is missing: `archive status [-i IC] [-s ST] [-y YEAR] [--missing]`
 - Cluster EAST/ERCOT counties: `archive clusters IC` (`archive/clusters.py`), then commit `archive/clusters.csv`
@@ -36,7 +37,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 | `archive/regions.py` | interconnections, states, counties (`fips` `SYSTEM`) | tested by `_test/test_regions.py` |
 | `archive/weather.py` | build county weather files (`archive weather ST YEAR`) | from `eudoxys/wecc` `wecc/weather.py`; tested by `_test/test_weather.py`; needs NSRDB credentials to download |
 | `archive/loads.py` | build county load files (`archive loads ST YEAR`) via `loads` | from `eudoxys/wecc` `wecc/loads.py`; tested by `_test/test_loads.py`; reads `clusters.csv`, `clusters_harmonics.csv` |
-| `archive/remote.py` | `status`, `push`, `upload` (cache), `copy` (import), `update` | tested by `_test/test_remote.py` |
+| `archive/remote.py` | `status`, `push`, `upload` and `fix` (cache), `copy` (import), `update` | tested by `_test/test_remote.py` |
 | `archive/clusters.py` | EAST/ERCOT clusters (`archive clusters IC`) via `loads.cluster` | merge tested by `_test/test_cli.py`; clustering itself needs `loads` data (hours) |
 | `archive/clusters.csv` | county → medoid (`county_st,interconnection,medoid`) | curated; WECC rows from `eudoxys/wecc` `wecc/clusters.csv`; EAST/ERCOT rows from `archive clusters` |
 | `archive/clusters_harmonics.csv` | TSGAM `[yearly,weekly,daily]` harmonics of each medoid | curated; copy of `eudoxys/wecc` `wecc/clusters_harmonics.csv` |

@@ -91,6 +91,13 @@ other Eudoxys packages), for one state, year and kind, or everything found:
     archive upload -s NV -y 2025 -k weather
     archive upload
 
+Repair cache files that fail their gzip CRC check from the archive (or
+`eudoxys/wecc`; add `--rebuild` to rebuild from the sources when neither
+has a good copy):
+
+    archive fix -n     # list damaged files
+    archive fix
+
 The *Update archive* workflow does this monthly for the weather of the last
 complete year. Seed the WECC states from `eudoxys/wecc` with
 

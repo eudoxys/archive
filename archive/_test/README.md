@@ -77,7 +77,8 @@ test_remote.py
 
 `archive.remote`: required files, status against a branch, local files,
 pushes grouped by kind and state, cache files (latest version, selection,
-files not archived) and their upload (invalid files skipped), importing selected `eudoxys/wecc` files
+files not archived) and their upload (invalid files skipped), repair of
+damaged cache files (archive, wecc, rebuilt, removed, unrepaired), importing selected `eudoxys/wecc` files
 (and nothing on a second run), and `update` building only missing files:
 
 	pytest archive/_test/test_remote.py

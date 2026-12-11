@@ -146,7 +146,7 @@ def fixture_cachedir(tmp_path):
     """A local cache folder with weather and loads in two cache versions"""
     root = tmp_path/"cache"
     files = {
-        "weather/0/RI/Kent/W_2020.csv.gz": b"old version",
+        "weather/0/RI/Kent/W_2020.csv.gz": _gz("old version"),
         "weather/1/RI/Kent/W_2020.csv.gz": _weather_gz(2020),
         "weather/1/RI/Kent/W_2021.csv.gz": _weather_gz(2021),
         "weather/1/RI/Newport/W_2021.csv.gz": _weather_gz(2020), # breaks its contract
@@ -222,3 +222,82 @@ def test_upload_damaged(github,cachedir,capsys): # pylint: disable=redefined-out
     assert main(["upload","-C",str(cachedir),"-s","NV"]) == 1
     err = capsys.readouterr().err
     assert f"ERROR [archive]: {bad}: " in err and "CRC check failed" in err
+
+def _damage(data:bytes) -> bytes:
+    """Same gzip with a wrong CRC"""
+    return data[:-8] + bytes(4) + data[-4:]
+
+def test_gzip_error():
+    """Damaged gzip contents are described; good ones pass"""
+    good = _weather_gz(2020)
+    assert remote.gzip_error(good) is None
+    assert "CRC check failed" in remote.gzip_error(_damage(good))
+    assert remote.gzip_error(good[:50])
+    assert remote.gzip_error(b"plain") == "not a gzip file"
+
+def test_fix(github,cachedir,monkeypatch): # pylint: disable=redefined-outer-name
+    """Damaged cache files are replaced from the archive, then wecc, then rebuilt or removed"""
+    good20,good21 = _weather_gz(2020),_weather_gz(2021)
+    kent20 = cachedir/"weather"/"1"/"RI"/"Kent"/"W_2020.csv.gz"
+    kent21 = cachedir/"weather"/"1"/"RI"/"Kent"/"W_2021.csv.gz"
+    clark = cachedir/"weather"/"1"/"NV"/"Clark"/"W_2020.csv.gz"
+    estimate = cachedir/"loads"/"3"/"RI"/"Kent"/"Estimate_2020.csv.gz"
+    for path in [kent20,kent21,clark,estimate]:
+        path.write_bytes(_damage(path.read_bytes()))
+    github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":good20,
+        "archive/weather/NV/Clark/W_2020.csv.gz":_damage(good20)}) # archive copy damaged too
+    github.repo("eudoxys","wecc").seed({"wecc/weather/NV/Clark/W_2020.csv.gz":good20})
+
+    data = remote.fix(folder=str(cachedir),dry_run=True)
+    assert set(data.action) == {"damaged"} and len(data) == 4
+    assert all("CRC check failed" in x for x in data.problem)
+    assert kent20.read_bytes() != good20
+
+    data = remote.fix(folder=str(cachedir)).set_index("file")
+    assert data.loc[str(kent20),"action"] == "archive" and kent20.read_bytes() == good20
+    assert data.loc[str(clark),"action"] == "wecc" and clark.read_bytes() == good20
+    assert "archive: archive/weather/NV/Clark/W_2020.csv.gz is a damaged gzip file" in data.loc[str(clark),"message"]
+    assert data.loc[str(kent21),"action"] == "unrepaired" and "not found" in data.loc[str(kent21),"message"]
+    assert data.loc[str(estimate),"action"] == "unrepaired"
+    assert not [x for x in os.listdir(kent20.parent) if x.startswith(".fix-")]
+
+    monkeypatch.setattr(remote,"_rebuild",lambda path:good21 if path.endswith("W_2021.csv.gz") else b"bad")
+    data = remote.fix(folder=str(cachedir),rebuild=True,remove=True).set_index("file")
+    assert data.loc[str(kent21),"action"] == "rebuilt" and kent21.read_bytes() == good21
+    assert data.loc[str(estimate),"action"] == "removed" and not estimate.exists()
+    assert remote.fix(folder=str(cachedir)).empty, "nothing left to fix"
+
+def test_rebuild(monkeypatch,tmp_path):
+    """Rebuilt weather files are gzipped CSV that keep the contract"""
+    from archive._validate import contracts # pylint: disable=import-outside-toplevel
+    def fake(state,county,year,refresh=False): # pylint: disable=unused-argument
+        assert refresh and county == "Los Angeles"
+        index = pd.date_range(f"{year}-01-01",f"{year+1}-01-01",freq="1h",tz="UTC",inclusive="left")
+        return pd.DataFrame({x:1.0 for x in weather.COLUMNS},index=index)
+    monkeypatch.setattr(weather._weather,"Weather",fake) # pylint: disable=protected-access
+    monkeypatch.setattr(weather,"_check_credentials",lambda:None)
+    path = "archive/weather/CA/Los_Angeles/W_2021.csv.gz"
+    data = remote._rebuild(path) # pylint: disable=protected-access
+    assert contracts.check(path,data) == "weather"
+    monkeypatch.setattr(loads,"_reference",lambda state,county,refresh=False:{"R.csv.gz":b"r"})
+    assert gzip.decompress(remote._rebuild("archive/loads/RI/Kent/R.csv.gz")) == b"r" # pylint: disable=protected-access
+    with pytest.raises(ValueError,match="no cluster medoid"):
+        remote._rebuild("archive/loads/RI/Kent/Estimate_2020.csv.gz") # pylint: disable=protected-access
+    monkeypatch.setattr(loads,"_estimate",lambda *a,**k:pd.DataFrame({loads.ENDUSE:[1.0]}))
+    assert gzip.decompress(remote._rebuild("archive/loads/NV/Clark/Estimate_2020.csv.gz")).startswith(b"timestamp") # pylint: disable=protected-access
+    assert tmp_path
+
+def test_fix_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-name
+    """`archive fix` lists each damaged file and its outcome; unrepaired ones exit 1"""
+    from archive.cli import main # pylint: disable=import-outside-toplevel
+    assert main(["fix","-C",str(cachedir)]) == 0
+    assert "no damaged cache files found" in capsys.readouterr().out
+    kent = cachedir/"weather"/"1"/"RI"/"Kent"/"W_2021.csv.gz"
+    kent.write_bytes(_damage(kent.read_bytes()))
+    assert main(["fix","-C",str(cachedir),"-s","RI","-k","weather","-y","2021","-n"]) == 1
+    captured = capsys.readouterr()
+    assert f"{kent}: CRC check failed" in captured.out and "damaged" in captured.out
+    assert f"ERROR [archive]: {kent}: CRC check failed" in captured.err
+    github.repo().seed({"archive/weather/RI/Kent/W_2021.csv.gz":_weather_gz(2021)})
+    assert main(["fix","-C",str(cachedir),"-s","RI"]) == 0
+    assert ": archive" in capsys.readouterr().out

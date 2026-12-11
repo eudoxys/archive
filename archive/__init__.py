@@ -11,6 +11,7 @@ Syntax
     archive clusters IC [-K K] [-r|--refresh] [--output FILE]
     archive push [PATH ...] [-f|--folder FOLDER] [-b BRANCH] [-m MESSAGE] [-n|--dry-run]
     archive upload [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-C CACHEDIR] [-n|--dry-run]
+    archive fix [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-C CACHEDIR] [--rebuild] [--remove] [-n|--dry-run]
     archive import [-i IC] [-s ST ...] [-k KIND ...] [-b BRANCH] [--no-package-files] [-n|--dry-run]
     archive update [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-r] [-f FOLDER] [-n|--dry-run]
     archive get PACKAGE/PATH [-b BRANCH] [-o FILE]
@@ -48,6 +49,14 @@ Positional arguments
       states, years and kinds, or everything found when none are given;
       each file is checked against its contract first, and files that
       break it are reported and not uploaded (see `archive.remote.upload`)
+
+    - `fix`: find the files of the local `cache` folder (every cache
+      version) that fail their gzip CRC check, for the selected states,
+      years and kinds, or everything found, and replace each, atomically,
+      with the first good copy: the archive's (branch `main` by default),
+      then `eudoxys/wecc`'s, then with `--rebuild` one rebuilt from NSRDB or
+      `loads`; with `--remove` a file that cannot be repaired is deleted so
+      it is built again when next needed (see `archive.remote.fix`)
 
     - `import`: copy the archived files of `eudoxys/wecc` to a branch of the
       archive through the GitHub API (see `archive.remote.copy`)

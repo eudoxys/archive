@@ -63,6 +63,7 @@ reversed decision in place and note the date.
 | 12 | EAST and ERCOT clusters are computed by `archive clusters INTERCONNECTION`, with `loads.cluster.Cluster(...).kmeans(n_clusters=K)` on `elec_total_MW`, `K=6` by default as for WECC (assumption; override with `--clusters K`). Medoids without selected harmonics use `DEFAULT_HARMONICS = [3,2,5]`, the median of the six WECC medoids (assumption; override by adding the medoid to `clusters_harmonics.csv`). |
 | 13 | `archive import` seeds the archive from `eudoxys/wecc` through the API (download from `wecc`, upload to `archive`), state by state, for the files in decision 4 and the state and package-wide `loads` files (`units.csv.gz`, `MWH_*`, `CF_*`, `T_*_1MS*`, `industry.csv.gz`, `agriculture.csv.gz`, `floorarea*`). |
 | 13b | `archive upload` copies the files already built in a local `cache` folder (`CACHEDIR/{kind}/{version}/ST/COUNTY/NAME`, highest version when a file is in several) to a branch through the API, for the selected states, years and kinds, or all found; only the county files of decision 4 are uploaded, each after passing its contract check (decided 2026-12-11). |
+| 13c | `archive fix` repairs the local `cache` files (every cache version) that fail their gzip CRC check, with the same selection options as `upload`: each is replaced atomically by the first copy that passes its contract, from the archive (`main`), then `eudoxys/wecc`, then, with `--rebuild`, rebuilt from the sources; with `--remove`, a file that cannot be repaired is deleted (decided 2026-12-11). |
 | 14 | `cache` scans `eudoxys/archive` first and `eudoxys/wecc` second, both through the API (eudoxys/cache change; see Dependencies). `wecc` stays a fallback until the archive holds all its decision 4 files. |
 | 15 | A scheduled workflow (`update-archive.yaml`, monthly and on demand) adds missing **weather** files for the last complete year, one job per state, and opens one pull request. Load files are updated by hand (`archive update --kind loads`), because a county takes minutes and a large state hours on an empty cache. |
 | 16 | CI: `validate.yaml` runs pylint, the fast tests, and the manifest check on a sparse checkout without the data; `validate-data.yaml` runs on pull requests that change `archive/weather/**` or `archive/loads/**` and checks the contract (decision 4) of each changed file, read through the API, without checking out the data. |
@@ -97,7 +98,7 @@ archive/
   github.py         GitHub REST client: Repo(owner,name,token).get/exists/list_files/push
   weather.py        update(state,year,...): county weather files (weather package)
   loads.py          update(state,year,...): county load files (loads package)
-  remote.py         status(), push(), upload() (cache), copy() (import), update()
+  remote.py         status(), push(), upload() and fix() (cache), copy() (import), update()
   clusters.py       clusters(interconnection,k): EAST/ERCOT medoids (loads package)
   clusters.csv      county -> medoid (county_st,interconnection,medoid)
   clusters_harmonics.csv  medoid -> [yearly,weekly,daily] harmonics
@@ -122,6 +123,8 @@ archive push [-f DIR] [-b BRANCH] [-m MSG] [PATH ...]
                                              upload local files through the API (no deletes)
 archive upload [-i IC] [-s ST] [-y YEAR] [-k KIND] [-b BRANCH] [-C CACHEDIR] [-n]
                                              upload local cache files (decision 13b)
+archive fix [-i IC] [-s ST] [-y YEAR] [-k KIND] [-b BRANCH] [-C CACHEDIR] [--rebuild] [--remove] [-n]
+                                             repair cache files that fail the CRC check (13c)
 archive import [-s ST] [-b BRANCH]           copy decision 13 files from eudoxys/wecc
 archive update [-i IC] [-s ST] [-y YEAR] [-k KIND] [-b BRANCH] [--dry-run]
                                              status + build missing + push, state by state

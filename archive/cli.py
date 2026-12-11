@@ -150,6 +150,19 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("-C","--cachedir",help="cache folder (default the cache package folder)")
     sub.add_argument("-n","--dry-run",action="store_true",help="check and count what would be uploaded")
 
+    sub = commands.add_parser("fix",parents=[common],help="repair local cache files that fail the CRC check",
+        description="Find the cache files that fail their gzip CRC check (all states, years and kinds found "
+            "unless selected) and replace each with a good copy from the archive, else from eudoxys/wecc, "
+            "else (with --rebuild) a rebuilt one")
+    _selection(sub,found=True)
+    _branch(sub,"main")
+    sub.add_argument("-C","--cachedir",help="cache folder (default the cache package folder)")
+    sub.add_argument("--rebuild",action="store_true",
+        help="rebuild from the sources (NSRDB, loads) when no good copy is archived")
+    sub.add_argument("--remove",action="store_true",
+        help="delete files that could not be repaired, so they are built again when next needed")
+    sub.add_argument("-n","--dry-run",action="store_true",help="only list the damaged files")
+
     sub = commands.add_parser("import",parents=[common],help="copy files from eudoxys/wecc",
         description="Copy the archived files of eudoxys/wecc into the archive through the GitHub API")
     _selection(sub,years=False)
@@ -306,6 +319,19 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
             for error in [x for y in data.errors for x in y]:
                 print(f"ERROR [archive]: {error}",file=sys.stderr)
             return 1 if data.invalid.sum() else 0
+
+        case "fix":
+            data = remote.fix(args.interconnection,args.states,args.years,args.kinds,args.branch,
+                args.cachedir,rebuild=args.rebuild,remove=args.remove,dry_run=args.dry_run)
+            if not len(data):
+                print("no damaged cache files found")
+                return 0
+            for row in data.itertuples():
+                print(f"{row.file}: {row.problem}: {row.action}")
+            for row in data[data.action.isin(["unrepaired","damaged"])].itertuples():
+                print(f"ERROR [archive]: {row.file}: {row.problem}"
+                    + (f" ({row.message})" if row.message else ""),file=sys.stderr)
+            return 1 if data.action.isin(["unrepaired","damaged"]).any() else 0
 
         case "import":
             data = remote.copy(args.interconnection,args.states,args.kinds,args.branch,

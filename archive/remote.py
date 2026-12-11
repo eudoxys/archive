@@ -34,8 +34,11 @@ Caveats
     repositories, so re-running an import is cheap.
 """
 
+import io
 import os
 import re
+import gzip
+import zlib
 import logging
 import tempfile
 import datetime as dt
@@ -449,7 +452,45 @@ def cachedir() -> str:
     from cache import Cache # pylint: disable=import-outside-toplevel
     return Cache.CACHEDIR
 
-def cache_files( # pylint: disable=too-many-locals
+def _cache_scan( # pylint: disable=too-many-locals
+        interconnection:str|None,
+        states:list[str]|None,
+        years:list[int]|None,
+        kinds:list[str]|None,
+        folder:str|None,
+        ) -> list[tuple[str,str]]:
+    """@private `(repository path, local path)` of every selected cache file,
+    in every cache version, highest version first"""
+    folder = folder or cachedir()
+    kinds = kinds or KINDS
+    for kind in kinds:
+        if kind not in KINDS:
+            raise ValueError(f"{kind=} is not valid (valid kinds are {', '.join(KINDS)})")
+    selected = set(_select_states(interconnection,states))
+    result = []
+    for kind in kinds:
+        top = os.path.join(folder,kind)
+        versions = sorted((int(x) for x in os.listdir(top) if x.isdigit()),reverse=True) \
+            if os.path.isdir(top) else []
+        for version in versions:
+            base = os.path.join(top,str(version))
+            for state in sorted(x for x in os.listdir(base) if x in selected):
+                counties = {x.replace(" ","_") for x in regions.counties(state)}
+                for county in sorted(os.listdir(os.path.join(base,state))):
+                    path = os.path.join(base,state,county)
+                    if county not in counties or not os.path.isdir(path):
+                        continue
+                    for name in sorted(os.listdir(path)):
+                        match = re.fullmatch(CACHE_FILES[kind],name)
+                        if not match:
+                            continue
+                        year = int(match["year"]) if match["year"] else REFERENCE_YEAR
+                        if years and year not in years:
+                            continue
+                        result.append((f"{ROOT}/{kind}/{state}/{county}/{name}",os.path.join(path,name)))
+    return result
+
+def cache_files(
         interconnection:str|None=None,
         states:list[str]|None=None,
         years:list[int]|None=None,
@@ -483,33 +524,9 @@ def cache_files( # pylint: disable=too-many-locals
     returned; raw building type files, state files, and other years are
     left out.
     """
-    folder = folder or cachedir()
-    kinds = kinds or KINDS
-    for kind in kinds:
-        if kind not in KINDS:
-            raise ValueError(f"{kind=} is not valid (valid kinds are {', '.join(KINDS)})")
-    selected = set(_select_states(interconnection,states))
     result = {}
-    for kind in kinds:
-        top = os.path.join(folder,kind)
-        versions = sorted((int(x) for x in os.listdir(top) if x.isdigit()),reverse=True) \
-            if os.path.isdir(top) else []
-        for version in versions:
-            base = os.path.join(top,str(version))
-            for state in sorted(x for x in os.listdir(base) if x in selected):
-                counties = {x.replace(" ","_") for x in regions.counties(state)}
-                for county in sorted(os.listdir(os.path.join(base,state))):
-                    path = os.path.join(base,state,county)
-                    if county not in counties or not os.path.isdir(path):
-                        continue
-                    for name in sorted(os.listdir(path)):
-                        match = re.fullmatch(CACHE_FILES[kind],name)
-                        if not match:
-                            continue
-                        year = int(match["year"]) if match["year"] else REFERENCE_YEAR
-                        if years and year not in years:
-                            continue
-                        result.setdefault(f"{ROOT}/{kind}/{state}/{county}/{name}",os.path.join(path,name))
+    for path,name in _cache_scan(interconnection,states,years,kinds,folder):
+        result.setdefault(path,name)
     return dict(sorted(result.items()))
 
 def upload( # pylint: disable=too-many-arguments,too-many-locals
@@ -577,6 +594,171 @@ def upload( # pylint: disable=too-many-arguments,too-many-locals
         rows.append([group,len(files),invalid,commit,errors])
         _logger.info(f"{group}: {len(files)} files, {invalid} invalid, commit {commit}")
     return pd.DataFrame(rows,columns=["group","files","invalid","commit","errors"])
+
+FIX_ACTIONS = ["archive","wecc","rebuilt","removed","unrepaired","damaged"]
+"""Outcomes of a damaged file reported by `fix()`: replaced by the archive's
+copy, by the `eudoxys/wecc` copy, rebuilt from the sources, removed, left
+as is (no good copy found), or only found damaged (`dry_run`)"""
+
+def gzip_error(data:bytes) -> str|None:
+    """Test the gzip integrity of file contents
+
+    Arguments
+    ---------
+
+      - `data`: contents of a `.gz` file
+
+    Returns
+    -------
+
+      - `str|None`: what is wrong (e.g., `CRC check failed 0x... != 0x...`,
+        truncated or not gzip), or `None` if the contents decompress
+    """
+    if data[:2] != b"\x1f\x8b":
+        return "not a gzip file"
+    try:
+        gzip.decompress(data)
+    except (OSError,EOFError,zlib.error) as err:
+        return str(err) or type(err).__name__
+    return None
+
+def _gz(text:bytes) -> bytes:
+    """@private Gzip without a timestamp (identical data gives identical bytes)"""
+    buffer = io.BytesIO()
+    with gzip.GzipFile(fileobj=buffer,mode="wb",mtime=0,filename="") as fh:
+        fh.write(text)
+    return buffer.getvalue()
+
+def _rebuild(path:str) -> bytes:
+    """@private Rebuild an archived county file from its sources
+
+    `path` is the repository path `archive/{kind}/ST/COUNTY/NAME`; weather is
+    downloaded again from NSRDB, reference loads and estimates are rebuilt
+    with `loads` (NSRDB credentials needed).
+    """
+    # pylint: disable=import-outside-toplevel,protected-access
+    from archive import weather as _weather, loads as _loads
+    _,kind,state,county,name = path.split("/")
+    county = county.replace("_"," ")
+    if kind == "weather":
+        year = int(name[2:6])
+        _weather._check_credentials()
+        data = _weather._weather.Weather(state,county,year,refresh=True)
+        frame = pd.DataFrame(data)
+        frame.index.name = "timestamp"
+        return _gz(frame.to_csv(index=True,header=True).encode())
+    _weather._check_credentials()
+    if name in _loads.REFERENCE_FILES:
+        return _gz(_loads._reference(state,county,refresh=True)[name])
+    year = int(name[len("Estimate_"):len("Estimate_")+4])
+    harmonic = _loads.harmonics(state,county)
+    if harmonic is None:
+        raise ValueError(f"{county} {state} has no cluster medoid, so no estimate")
+    frame = _loads._estimate(state,county,year,harmonic,refresh=True)
+    frame.index.name = "timestamp"
+    return _gz(frame.to_csv(index=True,header=True).encode())
+
+def _replace(name:str,data:bytes):
+    """@private Replace a local file atomically"""
+    fd,tmp = tempfile.mkstemp(dir=os.path.dirname(name),prefix=".fix-")
+    try:
+        with os.fdopen(fd,"wb") as fh:
+            fh.write(data)
+        os.replace(tmp,name)
+    except BaseException:
+        os.remove(tmp)
+        raise
+
+def fix( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches
+        interconnection:str|None=None,
+        states:list[str]|None=None,
+        years:list[int]|None=None,
+        kinds:list[str]|None=None,
+        branch:str="main",
+        folder:str|None=None,
+        rebuild:bool=False,
+        remove:bool=False,
+        repo:Repo|None=None,
+        source:Repo|None=None,
+        dry_run:bool=False,
+        ) -> pd.DataFrame:
+    """Repair the local `cache` files that fail their gzip CRC check
+
+    Arguments
+    ---------
+
+      - `interconnection`, `states`, `years`, `kinds`: selection, as for
+        `upload()` (default everything found in the cache, in every cache
+        version)
+
+      - `branch`: archive branch good copies are read from
+
+      - `folder`: `cache` folder (default `cachedir()`)
+
+      - `rebuild`: rebuild a file from its sources (NSRDB, `loads`) when
+        neither repository has a good copy
+
+      - `remove`: delete a file that could not be repaired, so the package
+        that uses it builds it again the next time it is needed
+
+      - `repo`: archive repository (default `Repo()`)
+
+      - `source`: fallback repository (default `eudoxys/wecc`)
+
+      - `dry_run`: only find and report the damaged files
+
+    Returns
+    -------
+
+      - `pandas.DataFrame`: one row per damaged file with the columns
+        `file` (local path), `problem` (what the gzip check found),
+        `action` (one of `FIX_ACTIONS`), and `message`
+
+    A damaged file is replaced, atomically, by the first good copy found:
+    the archive's copy in `branch`, then the copy in `eudoxys/wecc`, then
+    (with `rebuild`) a rebuilt one. A copy is good when it passes its file
+    contract (`archive._validate.contracts.check`), which includes the gzip
+    check. Files that pass the gzip check are not touched.
+    """
+    from archive._validate.contracts import check # pylint: disable=import-outside-toplevel
+    repo = repo or Repo()
+    source = source or Repo(*SOURCE[:2])
+    rows = []
+    for path,name in _cache_scan(interconnection,states,years,kinds,folder):
+        with open(name,"rb") as fh:
+            problem = gzip_error(fh.read())
+        if problem is None:
+            _logger.debug(f"{name} ok")
+            continue
+        _logger.info(f"{name} is damaged ({problem})")
+        if dry_run:
+            rows.append([name,problem,"damaged",None])
+            continue
+        action,message = "unrepaired",[]
+        candidates = [("archive",lambda p=path:repo.get(p,branch)),
+            ("wecc",lambda p=path:source.get(SOURCE[2]+p[len(ROOT):]))]
+        if rebuild:
+            candidates.append(("rebuilt",lambda p=path:_rebuild(p)))
+        for label,get in candidates:
+            try:
+                data = get()
+                if data is None:
+                    message.append(f"{label}: not found")
+                    continue
+                check(path,data)
+            except Exception as err: # pylint: disable=broad-exception-caught
+                message.append(f"{label}: {str(err) or type(err).__name__}")
+                continue
+            _replace(name,data)
+            action = label
+            _logger.info(f"{name} replaced by the {label} copy")
+            break
+        if action == "unrepaired" and remove:
+            os.remove(name)
+            action = "removed"
+            _logger.info(f"{name} removed")
+        rows.append([name,problem,action,"; ".join(message) or None])
+    return pd.DataFrame(rows,columns=["file","problem","action","message"])
 
 def blob(path:str) -> str:
     """Get the git blob SHA of a local file
