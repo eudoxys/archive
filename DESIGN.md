@@ -127,7 +127,9 @@ archive get PACKAGE/PATH [-o FILE]           download one archived file through 
 
 Every command accepts `-v|--verbose`, which prints one progress line per
 step on standard error (folder listed, file read, built, uploaded, commit
-made), `-d|--debug` and `-w|--warning`.
+made), `-d|--debug`, which shows the traceback of an exception (otherwise
+only its message is printed, `ERROR [archive]: MESSAGE`, with exit code 1),
+and `-w|--warning`.
 
 ### Contracts
 

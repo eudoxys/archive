@@ -55,7 +55,11 @@ Optional arguments
   - `-b|--branch BRANCH`: branch read (`status`, `get`; default `main`) or
     written (`push`, `import`, `update`; default `archive-update`)
 
-  - `-d|--debug`: enable debug logging and traceback on exceptions
+  - `-d|--debug`: show the traceback of an exception (and log the traceback
+    of each county that fails to build) with debug logging, including every
+    API request; without it, an exception prints only its message, as
+    `ERROR [archive]: MESSAGE` on standard error, and the command exits
+    with code 1 (130 when interrupted)
 
   - `-f|--folder FOLDER`: local data folder (default the `archive/` folder
     of the working copy; `update` uses a temporary folder)

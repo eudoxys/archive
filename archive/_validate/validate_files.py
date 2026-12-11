@@ -24,13 +24,16 @@ repository path is taken from the last `archive/` in their path (or
 `weather/` or `loads/` when there is no `archive/`).
 
 Prints one line per failure and a summary, and exits with 1 if any file
-fails, else 0.
+fails, else 0. An error that stops the check (e.g., a missing pull request)
+prints only its message, unless `-d|--debug` is given, which shows its
+traceback.
 """
 
 import os
 import sys
 import argparse
 
+from archive.cli import message
 from archive.github import Repo
 from archive._validate.contracts import check
 
@@ -113,8 +116,19 @@ def main(argv:list[str]|None=None) -> int:
     parser.add_argument("--repo",default=os.environ.get("GITHUB_REPOSITORY","eudoxys/archive"),
         help="OWNER/NAME (default $GITHUB_REPOSITORY or eudoxys/archive)")
     parser.add_argument("paths",nargs="*",help="files to check")
+    parser.add_argument("-d","--debug",action="store_true",
+        help="show the traceback of exceptions (otherwise only their message)")
     args = parser.parse_args(argv)
+    try:
+        return _run(args)
+    except Exception as err: # pylint: disable=broad-exception-caught
+        if args.debug:
+            raise
+        print(f"ERROR [validate_files]: {message(err)}",file=sys.stderr)
+        return 1
 
+def _run(args:argparse.Namespace) -> int:
+    """@private Run the checks"""
     errors = []
     if args.local:
         items = []
@@ -124,7 +138,10 @@ def main(argv:list[str]|None=None) -> int:
     else:
         repo = Repo(*args.repo.split("/",1))
         if args.pr is not None:
-            head = repo.request("GET",f"pulls/{args.pr}")["head"]["sha"]
+            pull = repo.request("GET",f"pulls/{args.pr}")
+            if pull is None:
+                raise ValueError(f"pull request {args.pr} not found in {repo.owner}/{repo.name}")
+            head = pull["head"]["sha"]
             files = [x for x in pr_files(repo,args.pr) if x["filename"].startswith(DATA)
                 or x.get("previous_filename","").startswith(DATA)]
             for entry in files:

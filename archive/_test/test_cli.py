@@ -112,3 +112,46 @@ def test_verbose(github,tmp_path,caplog): # pylint: disable=redefined-outer-name
     finally:
         for logger,level in zip(loggers,levels):
             logger.setLevel(level)
+
+@pytest.mark.parametrize("error,text",[
+    (ValueError("bad state\nsecond line"),"bad state"),
+    (RuntimeError(),"RuntimeError"),
+    (KeyError("ST"),"ST"),
+    ])
+def test_debug(monkeypatch,capsys,error,text):
+    """Without --debug an exception prints only its message; with it, it is raised"""
+    from archive import remote # pylint: disable=import-outside-toplevel
+    def fail(*args,**kwargs):
+        raise error
+    monkeypatch.setattr(remote,"status",fail)
+    assert main(["status","-s","RI"]) == 1
+    captured = capsys.readouterr()
+    assert captured.err == f"ERROR [archive]: {text}\n" and "Traceback" not in captured.err
+    for argv in [["--debug","status","-s","RI"],["status","-s","RI","-d"]]:
+        with pytest.raises(type(error)):
+            main(argv)
+
+def test_interrupt(monkeypatch,capsys):
+    """An interrupt exits with code 130 and one line, or raises with --debug"""
+    from archive import remote # pylint: disable=import-outside-toplevel
+    def stop(*args,**kwargs):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(remote,"status",stop)
+    assert main(["status"]) == 130
+    assert capsys.readouterr().err == "ERROR [archive]: interrupted\n"
+    with pytest.raises(KeyboardInterrupt):
+        main(["status","-d"])
+
+def test_debug_county_traceback(tmp_path,monkeypatch,caplog):
+    """With --debug a county that fails to build logs its traceback"""
+    from archive import weather # pylint: disable=import-outside-toplevel
+    def fail(*args,**kwargs):
+        raise RuntimeError("download failed")
+    monkeypatch.setattr(weather._weather,"Weather",fail) # pylint: disable=protected-access
+    monkeypatch.setattr(weather,"_check_credentials",lambda:None)
+    assert main(["weather","RI","2020","-q","-f",str(tmp_path)]) == 1
+    assert "Traceback" not in caplog.text
+    caplog.clear()
+    caplog.set_level("DEBUG")
+    assert main(["weather","RI","2020","-d","-f",str(tmp_path)]) == 1
+    assert "Traceback" in caplog.text and "download failed" in caplog.text

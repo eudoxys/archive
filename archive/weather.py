@@ -290,7 +290,8 @@ def update(
             _logger.info(f"[{n}/{len(names)}] {state} {county} {year} {status}")
         except Exception as err: # pylint: disable=broad-exception-caught
             result.append([county,"failed",None,str(err) or type(err).__name__])
-            _logger.warning(f"[{n}/{len(names)}] {state} {county} {year} failed ({err})")
+            _logger.warning(f"[{n}/{len(names)}] {state} {county} {year} failed ({err})",
+                exc_info=_logger.isEnabledFor(logging.DEBUG))
 
     return pd.DataFrame(result,columns=["county","status","rows","message"]).set_index("county")
 

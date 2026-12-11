@@ -11,6 +11,8 @@ after each scheduled update (`update-archive.yaml`):
 	python3 -m archive._validate.validate_files --branch BRANCH PATH ...
 	python3 -m archive._validate.validate_files --local FILE ...
 
+Add `-d` (`--debug`) to see the traceback of an error that stops the check.
+
 ### Inputs
 
 | Input | File | Basis |

@@ -45,7 +45,7 @@ def _common() -> argparse.ArgumentParser:
     """@private Options accepted both before and after the command"""
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-d","--debug",action="store_true",default=argparse.SUPPRESS,
-        help="enable debug logging and traceback on exceptions")
+        help="show the traceback of exceptions (and of county failures), with debug logging")
     common.add_argument("-v","--verbose",action="store_true",default=argparse.SUPPRESS,
         help="show progress as files are read, built, and uploaded")
     common.add_argument("-w","--warning",action="store_true",default=argparse.SUPPRESS,
@@ -55,12 +55,13 @@ def _common() -> argparse.ArgumentParser:
 VERBOSE_MODULES = ["github","remote","weather","loads","clusters","regions"]
 """Modules of `archive` whose progress messages `--verbose` shows"""
 
-def _verbose():
-    """@private Show the INFO (progress) messages of the archive modules"""
+def _verbose(level:int=logging.INFO):
+    """@private Show the messages of the archive modules from `level` up
+    (INFO: progress; DEBUG: also API requests and county failure tracebacks)"""
     import importlib # pylint: disable=import-outside-toplevel
     for name in VERBOSE_MODULES:
         module = importlib.import_module(f"archive.{name}")
-        logging.getLogger(module.__file__).setLevel(logging.INFO)
+        logging.getLogger(module.__file__).setLevel(level)
 
 def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|None=None):
     """@private Options that select interconnection, states, years and kinds"""
@@ -173,7 +174,12 @@ def main(argv:list[str]|None=None) -> int:
     -------
 
       - `int`: exit code (0 on success, 1 on failure, including any county
-        that failed to build)
+        that failed to build, 130 when interrupted)
+
+    Without `-d|--debug`, an exception prints only its message, as
+    `ERROR [archive]: MESSAGE` on standard error, and returns 1. With it,
+    the exception is raised again, so its traceback is shown, and the
+    traceback of each county that fails to build is logged.
     """
     args = parser().parse_args(argv)
     debug = getattr(args,"debug",False)
@@ -183,14 +189,39 @@ def main(argv:list[str]|None=None) -> int:
         warnings.simplefilter("ignore")
 
     try:
-        if getattr(args,"verbose",False) and not debug:
+        if debug:
+            _verbose(logging.DEBUG)
+        elif getattr(args,"verbose",False):
             _verbose()
         return _run(args,debug)
+    except KeyboardInterrupt:
+        if debug:
+            raise
+        print("ERROR [archive]: interrupted",file=sys.stderr)
+        return 130
     except Exception as err: # pylint: disable=broad-exception-caught
         if debug:
             raise
-        print(f"ERROR [archive]: {err}",file=sys.stderr)
+        print(f"ERROR [archive]: {message(err)}",file=sys.stderr)
         return 1
+
+def message(err:BaseException) -> str:
+    """Get the one-line message of an exception
+
+    Arguments
+    ---------
+
+      - `err`: exception
+
+    Returns
+    -------
+
+      - `str`: the exception's message, or its type name when the message
+        is empty; only the first line of a multi-line message
+    """
+    text = str(err.args[0]) if isinstance(err,KeyError) and err.args else str(err)
+    text = text.strip().splitlines()[0] if text.strip() else ""
+    return text or type(err).__name__
 
 def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-return-statements,too-many-branches
     """@private Run a parsed command"""

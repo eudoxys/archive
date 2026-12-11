@@ -269,3 +269,16 @@ def fixture_github(monkeypatch):
     yield server
     server.shutdown()
     server.server_close()
+
+@pytest.fixture(autouse=True)
+def fixture_logger_levels():
+    """Restore the levels of the archive module loggers that the CLI sets
+    (`--verbose`, `--debug`, progress of `weather` and `loads`)"""
+    import logging # pylint: disable=import-outside-toplevel
+    import importlib # pylint: disable=import-outside-toplevel
+    from archive.cli import VERBOSE_MODULES # pylint: disable=import-outside-toplevel
+    loggers = [logging.getLogger(importlib.import_module(f"archive.{x}").__file__) for x in VERBOSE_MODULES]
+    levels = [x.level for x in loggers]
+    yield
+    for logger,level in zip(loggers,levels):
+        logger.setLevel(level)

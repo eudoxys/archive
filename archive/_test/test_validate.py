@@ -102,3 +102,10 @@ def test_branch(github,capsys): # pylint: disable=redefined-outer-name
     assert validate_files.main(["--branch","b","archive/weather/RI/Kent/W_2020.csv.gz"]) == 0
     assert validate_files.main(["--branch","b","archive/weather/RI/Kent/W_2021.csv.gz"]) == 1
     assert "not found" in capsys.readouterr().err
+
+def test_errors(github,capsys): # pylint: disable=redefined-outer-name,unused-argument
+    """An error that stops the check prints only its message, unless --debug"""
+    assert validate_files.main(["--pr","99"]) == 1
+    assert capsys.readouterr().err == "ERROR [validate_files]: pull request 99 not found in eudoxys/archive\n"
+    with pytest.raises(ValueError):
+        validate_files.main(["--pr","99","--debug"])
