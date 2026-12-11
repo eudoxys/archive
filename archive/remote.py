@@ -172,6 +172,7 @@ def status( # pylint: disable=too-many-arguments
     rows = []
     for state in _select_states(interconnection,states):
         for kind in kinds:
+            _logger.info(f"checking {kind} {state} in {branch}")
             found = repo.list_files(f"{ROOT}/{kind}/{state}",branch)
             for year in years:
                 for county,path in required(state,year,kind):
@@ -264,6 +265,7 @@ def push( # pylint: disable=too-many-arguments
         if not dry_run:
             contents = {}
             for path,name in files.items():
+                _logger.info(f"reading {name}")
                 with open(name,"rb") as fh:
                     contents[path] = fh.read()
             commit = repo.push(contents,branch,message or f"Update {group}")
@@ -324,6 +326,7 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
         if todo and not dry_run:
             contents = {}
             for path,(src,_) in todo.items():
+                _logger.info(f"copying {src} to {path}")
                 data = source.get(src)
                 if data is None:
                     raise RuntimeError(f"{source!r} has no {src}")
@@ -406,6 +409,8 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                 built = failed = 0
                 commit = None
                 if (missing or refresh) and not dry_run:
+                    _logger.info(f"{state} {kind} {int(year)}: building {missing} missing files"
+                        + (" (refreshing all)" if refresh else ""))
                     module = _weather if kind == "weather" else _loads
                     summary = module.update(state,int(year),refresh=refresh,folder=os.path.join(work,kind))
                     failed = int((summary.status == "failed").sum())

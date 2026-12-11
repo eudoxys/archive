@@ -84,3 +84,31 @@ def test_clusters(monkeypatch,tmp_path,capsys):
     assert main(["clusters","ERCOT","--output",str(output)]) == 0
     assert output.read_text().splitlines() == ["county_st,interconnection,medoid",
         "Harris TX,ERCOT,Harris TX","Travis TX,ERCOT,Harris TX","Lincoln OR,WECC,Lincoln OR"]
+
+def test_verbose(github,tmp_path,caplog): # pylint: disable=redefined-outer-name
+    """`-v|--verbose` shows progress as files are listed, read, uploaded, and committed"""
+    import logging # pylint: disable=import-outside-toplevel
+    from archive import cli, github as ghapi, remote # pylint: disable=import-outside-toplevel
+    loggers = [logging.getLogger(x.__file__) for x in [ghapi,remote]]
+    levels = [x.level for x in loggers]
+    try:
+        github.repo().seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
+        assert main(["status","-s","RI","-y","2020","-k","weather"]) == 0
+        assert "checking weather RI" not in caplog.text
+        assert main(["status","-s","RI","-y","2020","-k","weather","--verbose"]) == 0
+        assert "checking weather RI in main" in caplog.text
+        assert "listed eudoxys/archive/archive/weather/RI: 1 files" in caplog.text
+        (tmp_path/"weather"/"RI"/"Kent").mkdir(parents=True)
+        (tmp_path/"weather"/"RI"/"Kent"/"W_2020.csv.gz").write_bytes(b"new")
+        caplog.clear()
+        assert main(["-v","push","-f",str(tmp_path)]) == 0
+        for text in ["reading ","uploading archive/weather/RI/Kent/W_2020.csv.gz (3 bytes)",
+                "created branch archive-update","committed 1 files to archive-update"]:
+            assert text in caplog.text, text
+        caplog.clear()
+        assert main(["get","weather/RI/Kent/W_2020.csv.gz","-o",str(tmp_path/"x"),"-v"]) == 0
+        assert "read eudoxys/archive/archive/weather/RI/Kent/W_2020.csv.gz (1 bytes)" in caplog.text
+        assert set(cli.VERBOSE_MODULES) >= {"github","remote","weather","loads"}
+    finally:
+        for logger,level in zip(loggers,levels):
+            logger.setLevel(level)

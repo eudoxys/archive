@@ -239,7 +239,7 @@ class Repo:
                     return None
                 wait = self._wait(err)
                 if wait is not None and attempt < RETRIES:
-                    _logger.debug(f"{method} {url} rate limited; waiting {wait:.0f} s")
+                    _logger.info(f"GitHub API rate limit reached; waiting {wait:.0f} s")
                     time.sleep(wait)
                     continue
                 if err.code >= 500 and attempt < RETRIES:
@@ -285,7 +285,12 @@ class Repo:
 
           - `bytes|None`: file contents, or `None` if it does not exist
         """
-        return self.request("GET","contents/"+urllib.parse.quote(path),raw=True,ref=branch)
+        data = self.request("GET","contents/"+urllib.parse.quote(path),raw=True,ref=branch)
+        if data is None:
+            _logger.info(f"read {self.owner}/{self.name}/{path}: not found")
+        else:
+            _logger.info(f"read {self.owner}/{self.name}/{path} ({len(data)} bytes)")
+        return data
 
     def exists(self,path:str,branch:str|None=None) -> bool:
         """Test whether a file exists, without downloading it
@@ -406,7 +411,9 @@ class Repo:
         if result.get("truncated"):
             raise GitHubError(f"listing of {folder} is truncated; list a subfolder")
         prefix = folder + "/" if folder else ""
-        return {prefix+x["path"]:x["sha"] for x in result["tree"] if x["type"] == "blob"}
+        found = {prefix+x["path"]:x["sha"] for x in result["tree"] if x["type"] == "blob"}
+        _logger.info(f"listed {self.owner}/{self.name}/{folder}: {len(found)} files")
+        return found
 
     # writing
 
@@ -432,7 +439,7 @@ class Repo:
         if sha is None:
             raise GitHubError(f"branch {start} not found in {self.owner}/{self.name}",404)
         self.request("POST","git/refs",{"ref":f"refs/heads/{name}","sha":sha})
-        _logger.debug(f"created branch {name} at {sha}")
+        _logger.info(f"created branch {name} at {sha[:7]}")
         return sha
 
     def push(self,
@@ -476,10 +483,11 @@ class Repo:
             remote = self._remote_shas(list(shas),head)
             changed = {x:y for x,y in shas.items() if remote.get(x) != y}
             if not changed:
-                _logger.debug(f"push to {branch}: no changes")
+                _logger.info(f"push to {branch}: {len(files)} files unchanged, nothing to commit")
                 return None
             for path,sha in changed.items():
                 if sha not in uploaded:
+                    _logger.info(f"uploading {path} ({len(files[path])} bytes)")
                     result = self.request("POST","git/blobs",{
                         "content":base64.b64encode(files[path]).decode(),
                         "encoding":"base64",
@@ -498,12 +506,12 @@ class Repo:
                     {"sha":commit,"force":False})
             except GitHubError as err:
                 if err.status == 422: # branch moved: rebuild on the new head
-                    _logger.debug(f"push to {branch}: head moved, retrying")
+                    _logger.info(f"push to {branch}: branch moved, retrying on the new head")
                     self._trees.clear()
                     continue
                 raise
             self._trees.clear()
-            _logger.debug(f"pushed {len(changed)} files to {branch} in {commit}")
+            _logger.info(f"committed {len(changed)} files to {branch} ({commit[:7]}: {message})")
             return commit
         raise GitHubError(f"push to {branch} failed: branch keeps moving")
 

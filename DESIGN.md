@@ -125,6 +125,10 @@ archive update [-i IC] [-s ST] [-y YEAR] [-k KIND] [-b BRANCH] [--dry-run]
 archive get PACKAGE/PATH [-o FILE]           download one archived file through the API
 ```
 
+Every command accepts `-v|--verbose`, which prints one progress line per
+step on standard error (folder listed, file read, built, uploaded, commit
+made), `-d|--debug` and `-w|--warning`.
+
 ### Contracts
 
 `weather.update` and `loads.update` behave as their `wecc` counterparts

@@ -3,7 +3,7 @@
 Syntax
 ------
 
-    archive COMMAND [-h] [--version] [-d] [-w] [OPTIONS ...]
+    archive COMMAND [-h] [--version] [-d] [-v] [-w] [OPTIONS ...]
     archive states [-i IC] [-c|--counties] [--write FILE]
     archive status [-i IC] [-s ST ...] [-y YEAR ...] [-k KIND ...] [-b BRANCH] [-m|--missing]
     archive weather ST YEAR [-r|--refresh] [-q|--quiet] [-f|--folder FOLDER]
@@ -72,6 +72,9 @@ Optional arguments
   - `-r|--refresh`: rebuild files that already exist
 
   - `-s|--state ST`: state abbreviation (repeat for several)
+
+  - `-v|--verbose`: show progress on standard error as files are listed,
+    read, built, uploaded, and committed (one line per file or step)
 
   - `--version`: show the package version and exit
 

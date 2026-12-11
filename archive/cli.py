@@ -18,7 +18,19 @@ and with `--missing` lists the missing files.
     archive update -i ERCOT -y 2025
 
 builds the missing 2025 weather files of TX and pushes them to the branch
-`archive-update` through the GitHub API.
+`archive-update` through the GitHub API. With `-v|--verbose` (before or
+after the command) it reports each step on standard error, e.g.,
+
+    checking weather TX in main
+    listed eudoxys/archive/archive/weather/TX: 2032 files
+    TX weather 2025: building 254 missing files
+    [1/254] TX Anderson 2025 added
+    ...
+    reading /tmp/archive-x1y2/weather/TX/Anderson/W_2025.csv.gz
+    uploading archive/weather/TX/Anderson/W_2025.csv.gz (86512 bytes)
+    committed 254 files to archive-update (3f2a9c1: Update weather TX 2025)
+
+(illustrative only)
 """
 
 import os
@@ -34,9 +46,21 @@ def _common() -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("-d","--debug",action="store_true",default=argparse.SUPPRESS,
         help="enable debug logging and traceback on exceptions")
+    common.add_argument("-v","--verbose",action="store_true",default=argparse.SUPPRESS,
+        help="show progress as files are read, built, and uploaded")
     common.add_argument("-w","--warning",action="store_true",default=argparse.SUPPRESS,
         help="enable warning messages from python")
     return common
+
+VERBOSE_MODULES = ["github","remote","weather","loads","clusters","regions"]
+"""Modules of `archive` whose progress messages `--verbose` shows"""
+
+def _verbose():
+    """@private Show the INFO (progress) messages of the archive modules"""
+    import importlib # pylint: disable=import-outside-toplevel
+    for name in VERBOSE_MODULES:
+        module = importlib.import_module(f"archive.{name}")
+        logging.getLogger(module.__file__).setLevel(logging.INFO)
 
 def _selection(parser:argparse.ArgumentParser,years:bool=True,kinds:list[str]|None=None):
     """@private Options that select interconnection, states, years and kinds"""
@@ -159,6 +183,8 @@ def main(argv:list[str]|None=None) -> int:
         warnings.simplefilter("ignore")
 
     try:
+        if getattr(args,"verbose",False) and not debug:
+            _verbose()
         return _run(args,debug)
     except Exception as err: # pylint: disable=broad-exception-caught
         if debug:
@@ -204,7 +230,7 @@ def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-
                 from archive import weather as module
             else:
                 from archive import loads as module
-            if not args.quiet and not debug:
+            if not args.quiet and not debug and not getattr(args,"verbose",False):
                 logging.getLogger(module.__file__).setLevel(logging.INFO)
             summary = module.update(args.state,args.year,refresh=args.refresh,folder=args.folder)
             counts = summary.status.value_counts()
