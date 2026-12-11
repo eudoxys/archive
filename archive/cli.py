@@ -240,12 +240,12 @@ def message(err:BaseException) -> str:
     Returns
     -------
 
-      - `str`: the exception's message, or its type name when the message
-        is empty; only the first line of a multi-line message
+      - `str`: the exception's whole message on one line (line breaks and
+        runs of spaces become single spaces), or its type name when the
+        message is empty
     """
     text = str(err.args[0]) if isinstance(err,KeyError) and err.args else str(err)
-    text = text.strip().splitlines()[0] if text.strip() else ""
-    return text or type(err).__name__
+    return " ".join(text.split()) or type(err).__name__
 
 def _run(args:argparse.Namespace,debug:bool) -> int: # pylint: disable=too-many-return-statements,too-many-branches
     """@private Run a parsed command"""

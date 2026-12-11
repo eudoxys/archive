@@ -301,3 +301,12 @@ def test_fix_cli(github,cachedir,capsys): # pylint: disable=redefined-outer-name
     github.repo().seed({"archive/weather/RI/Kent/W_2021.csv.gz":_weather_gz(2021)})
     assert main(["fix","-C",str(cachedir),"-s","RI"]) == 0
     assert ": archive" in capsys.readouterr().out
+
+def test_upload_bad_token(github,cachedir,capsys): # pylint: disable=redefined-outer-name
+    """A rejected token gives one complete error line naming the token to check"""
+    from archive.cli import main # pylint: disable=import-outside-toplevel
+    github.fail = [(401,{},b'{\n  "message": "Bad credentials",\n  "status": "401"\n}')]
+    assert main(["upload","-C",str(cachedir),"-s","NV"]) == 1
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and err.startswith("ERROR [archive]: GET ")
+    assert "failed (401): Bad credentials; GitHub rejected the token from the GITHUB_TOKEN environment variable" in err

@@ -23,6 +23,15 @@ GitHub's unauthenticated rate of 60 requests per hour; writes need a token
 with contents write access. The token is sent only in the `Authorization`
 header of requests to `API`, and is never logged or printed.
 
+Errors
+------
+
+A failed request raises `GitHubError` with one line holding the method,
+URL, status, GitHub's whole message (and documentation link), and, for
+authorization failures (401, or 403/404 on a write), what to check: that a
+token is set, which source it came from (`GITHUB_TOKEN` or the token file),
+and that it has Contents read and write access to the repository.
+
 Examples
 --------
 
@@ -97,6 +106,25 @@ class GitHubError(Exception):
         self.status = status
         """HTTP status code, or `None` for a network error"""
 
+def token_source() -> str|None:
+    """Get where the GitHub token comes from
+
+    Returns
+    -------
+
+      - `str|None`: `"the GITHUB_TOKEN environment variable"`, the token
+        file path, or `None` when there is no token (the token itself is
+        never returned)
+    """
+    if os.environ.get(TOKEN_ENV,"").strip():
+        return f"the {TOKEN_ENV} environment variable"
+    path = os.path.expanduser(TOKEN_FILE)
+    if os.path.exists(path):
+        with open(path,encoding="utf-8") as fh:
+            if fh.readline().strip():
+                return path
+    return None
+
 def get_token() -> str|None:
     """Get the GitHub token
 
@@ -107,7 +135,7 @@ def get_token() -> str|None:
         `TOKEN_FILE`, else `None`
     """
     value = os.environ.get(TOKEN_ENV)
-    if value:
+    if value and value.strip():
         return value.strip()
     path = os.path.expanduser(TOKEN_FILE)
     if os.path.exists(path):
@@ -115,6 +143,28 @@ def get_token() -> str|None:
             value = fh.readline().strip()
         return value or None
     return None
+
+def _github_message(body:bytes) -> str:
+    """@private One-line text of a GitHub error response body
+
+    GitHub answers errors with JSON such as `{"message": "Bad credentials",
+    "documentation_url": "...", "status": "401"}`; the message, any
+    `errors` details, and the documentation URL are kept, on one line.
+    """
+    text = body.decode(errors="replace").strip()
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return " ".join(text.split())[:1000] or "no message"
+    if not isinstance(data,dict):
+        return " ".join(text.split())[:1000]
+    parts = [str(data.get("message") or "no message")]
+    for error in data.get("errors") or []:
+        parts.append(error.get("message") or error.get("code") or str(error) if isinstance(error,dict) else str(error))
+    result = "; ".join(parts)
+    if data.get("documentation_url"):
+        result += f" (see {data['documentation_url']})"
+    return result
 
 def blob_sha(data:bytes) -> str:
     """Get the git blob SHA-1 of file contents
@@ -234,7 +284,7 @@ class Repo:
                     return content
                 return json.loads(content) if content else {}
             except urllib.error.HTTPError as err:
-                if err.code == 404:
+                if err.code == 404 and method == "GET":
                     _logger.debug(f"{method} {url} not found")
                     return None
                 wait = self._wait(err)
@@ -245,14 +295,33 @@ class Repo:
                 if err.code >= 500 and attempt < RETRIES:
                     time.sleep(2**attempt)
                     continue
-                message = err.read().decode(errors="replace")[:500]
-                raise GitHubError(f"{method} {url} failed ({err.code}): {message}",err.code) from None
+                message = _github_message(err.read())
+                raise GitHubError(f"{method} {url} failed ({err.code}): {message}{self._advice(err.code,method)}",
+                    err.code) from None
             except (urllib.error.URLError,OSError) as err:
                 if attempt < RETRIES:
                     time.sleep(2**attempt)
                     continue
                 raise GitHubError(f"{method} {url} failed: {err}") from None
         raise GitHubError(f"{method} {url} failed") # pragma: no cover
+
+    def _advice(self,status:int,method:str) -> str:
+        """@private What to check after an authorization failure"""
+        source = token_source() if self._token else None
+        if status == 401:
+            if not self._token:
+                return (f"; no GitHub token was sent: set {TOKEN_ENV} or put a token in {TOKEN_FILE}")
+            return (f"; GitHub rejected the token from {source or 'the caller'} (expired, revoked, or mistyped):"
+                f" replace it, or set {TOKEN_ENV} or {TOKEN_FILE} to a valid token")
+        if status in (403,404) and method != "GET":
+            if not self._token:
+                return (f"; writing to {self.owner}/{self.name} needs a token: set {TOKEN_ENV}"
+                    f" or put a token in {TOKEN_FILE}")
+            return (f"; the token from {source or 'the caller'} cannot write to {self.owner}/{self.name}:"
+                " it needs Contents read and write access to that repository")
+        if status == 403:
+            return "; the token cannot read this repository, or the API rate limit was reached"
+        return ""
 
     @staticmethod
     def _wait(err:urllib.error.HTTPError) -> float|None:

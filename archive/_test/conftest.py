@@ -116,7 +116,7 @@ class FakeGitHub(http.server.ThreadingHTTPServer):
         super().__init__(("127.0.0.1",0),_Handler)
         self.repos = {}
         self.requests = [] # (method, path, authorization, accept)
-        self.fail = [] # queued (status, headers) responses for the next requests
+        self.fail = [] # queued (status, headers[, body[, method]]) responses for the next requests (of method)
         self.race = 0 # number of ref updates to answer 422 after moving the branch
         self.truncate = False
         self.thread = threading.Thread(target=self.serve_forever,daemon=True)
@@ -152,9 +152,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         query = dict(urllib.parse.parse_qsl(url.query))
         self.server.requests.append((method,urllib.parse.unquote(url.path),
             self.headers.get("Authorization"),self.headers.get("Accept")))
-        if self.server.fail:
-            status,headers = self.server.fail.pop(0)
-            return self._send(status,{"message":"fake failure"},headers)
+        if self.server.fail and (len(self.server.fail[0]) < 4 or self.server.fail[0][3] == method):
+            status,headers,*body = self.server.fail.pop(0)
+            return self._send(status,body[0] if body else {"message":"fake failure"},headers)
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length)) if length else None
         parts = urllib.parse.unquote(url.path).strip("/").split("/")

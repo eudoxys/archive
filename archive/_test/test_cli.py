@@ -114,7 +114,7 @@ def test_verbose(github,tmp_path,caplog): # pylint: disable=redefined-outer-name
             logger.setLevel(level)
 
 @pytest.mark.parametrize("error,text",[
-    (ValueError("bad state\nsecond line"),"bad state"),
+    (ValueError("bad state\n  second line"),"bad state second line"),
     (RuntimeError(),"RuntimeError"),
     (KeyError("ST"),"ST"),
     ])

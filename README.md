@@ -38,7 +38,10 @@ data.
 
   - GitHub token: `GITHUB_TOKEN`, or the first line of `~/.github/token`.
     Optional for reading (60 requests/hour without one), required for
-    `push`, `import` and `update`, which write to a branch.
+    `push`, `upload`, `import` and `update`, which write to a branch: a
+    fine-grained token needs Contents read and write access to
+    `eudoxys/archive` (a classic token, the `repo` scope). A 401 error means
+    the token was rejected; the message says which source it came from.
 
   - NSRDB key: `~/.nsrdb/credentials.json` (run `weather register`), to
     build weather and load files.

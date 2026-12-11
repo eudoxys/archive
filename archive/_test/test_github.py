@@ -132,3 +132,43 @@ def test_wecc_through_api():
     data = repo.get("wecc/weather/NV/Clark/W_2020.csv.gz")
     assert data[:2] == b"\x1f\x8b"
     assert repo.list_files("wecc/weather/NV")["wecc/weather/NV/Clark/W_2020.csv.gz"] == blob_sha(data)
+
+GITHUB_401 = b'{\n  "message": "Bad credentials",\n  "documentation_url": "https://docs.github.com/rest",\n  "status": "401"\n}'
+
+def test_error_message_complete(github): # pylint: disable=redefined-outer-name
+    """GitHub's pretty-printed JSON errors are reported whole, on one line, without the token"""
+    github.fail = [(401,{},GITHUB_401,"POST")]
+    with pytest.raises(GitHubError) as err:
+        Repo().branch("x")
+    text = str(err.value)
+    assert "\n" not in text and err.value.status == 401
+    assert "POST" in text and "/git/refs failed (401): Bad credentials (see https://docs.github.com/rest)" in text
+    assert "rejected the token from the GITHUB_TOKEN environment variable" in text
+    assert "test-token" not in text
+
+def test_error_advice(github,tmp_path,monkeypatch): # pylint: disable=redefined-outer-name
+    """Authorization failures say which token or setting to check"""
+    monkeypatch.delenv(ghapi.TOKEN_ENV)
+    monkeypatch.setenv("HOME",str(tmp_path))
+    github.fail = [(401,{},GITHUB_401)]
+    with pytest.raises(GitHubError,match="no GitHub token was sent: set GITHUB_TOKEN or put a token in"):
+        Repo().get("README.md")
+    (tmp_path/".github").mkdir()
+    (tmp_path/".github"/"token").write_text("file-token\n")
+    github.fail = [(401,{},GITHUB_401)]
+    with pytest.raises(GitHubError,match=r"rejected the token from .*\.github/token"):
+        Repo().get("README.md")
+    github.fail = [(403,{},b'{"message":"Resource not accessible by personal access token"}',"POST")]
+    with pytest.raises(GitHubError,match="Resource not accessible.*needs Contents read and write access"):
+        Repo().branch("x")
+    github.fail = [(404,{},b'{"message":"Not Found"}',"POST")]
+    with pytest.raises(GitHubError,match="cannot write to eudoxys/archive"):
+        Repo().branch("y")
+    github.fail = [(403,{},b"<html>\n  forbidden\n</html>")]
+    with pytest.raises(GitHubError,match="<html> forbidden </html>; the token cannot read"):
+        Repo().get("README.md")
+    github.fail = [(422,{},b'{"message":"Validation Failed","errors":[{"code":"invalid"},"x"]}')]
+    with pytest.raises(GitHubError,match="Validation Failed; invalid; x"):
+        Repo().get("README.md")
+    monkeypatch.setattr(Repo,"_advice",lambda *a:"")
+    assert ghapi.token_source().endswith("token")
