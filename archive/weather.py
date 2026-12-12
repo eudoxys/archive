@@ -189,6 +189,9 @@ def pathname(state:str,county:str,year:int,folder:str|None=None) -> str:
 
       - `folder`: weather data folder (default `WEATHERDIR`)
 
+      - `only`: only these counties (`fips` names; default every county of
+        the state); `archive update` passes the counties with missing files
+
     Returns
     -------
 
@@ -240,6 +243,7 @@ def update(
         year:int,
         refresh:bool=False,
         folder:str|None=None,
+        only:list[str]|None=None,
         ) -> pd.DataFrame:
     """Add or refresh the weather files of every county in a state
 
@@ -273,6 +277,12 @@ def update(
     state = str(state).upper()
     names = counties(state)
     _check_year(year)
+    if only is not None:
+        unknown = sorted(set(only) - set(names))
+        if unknown:
+            raise ValueError(f"{', '.join(unknown)} not counties of {state} "
+                "(see `archive states -c` for the fips county names)")
+        names = [x for x in names if x in set(only)]
 
     todo = [x for x in names if refresh or not os.path.exists(pathname(state,x,year,folder))]
     if todo:

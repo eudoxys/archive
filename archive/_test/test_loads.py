@@ -299,3 +299,8 @@ def test_source_message(setup,monkeypatch):
     monkeypatch.setattr(loads,"_cachefile",lambda state,county,name:None)
     result = loads.update("NV",REFERENCE,refresh=True)
     assert "T_elec_1h_sectors.csv.gz built by loads" in result.loc["White Pine","message"]
+
+def test_only(setup):
+    """`only` limits the update to some counties"""
+    result = loads.update("NV",REFERENCE,only=["Clark"])
+    assert list(result.index) == ["Clark"] and result.status.tolist() == ["added"]

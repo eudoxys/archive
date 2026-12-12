@@ -136,3 +136,10 @@ def test_source_message(setup,monkeypatch,tmp_path):
     result = weather.update("RI",2020)
     assert result.loc["Kent","message"].startswith("W_2020.csv.gz from the weather cache added in ")
     assert result.loc["Bristol","message"].startswith("W_2020.csv.gz from NSRDB added in ")
+
+def test_only(setup):
+    """`only` limits the update to some counties, and rejects unknown ones"""
+    result = weather.update("RI",2020,only=["Kent","Newport"])
+    assert sorted(result.index) == ["Kent","Newport"] and (result.status == "added").all()
+    with pytest.raises(ValueError,match="Nowhere not counties of RI"):
+        weather.update("RI",2020,only=["Nowhere"])

@@ -412,10 +412,14 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                 built = failed = uploaded = 0
                 errors = []
                 if (missing or refresh) and not dry_run:
+                    # only the counties with a missing file (all with refresh): the work
+                    # folder starts empty, so the module would otherwise build every county
+                    only = None if refresh else sorted(set(group.county[~group.exists]))
                     _logger.info(f"{state} {kind} {int(year)}: building {missing} missing files"
-                        + (" (refreshing all)" if refresh else ""))
+                        + (" (refreshing all)" if refresh else f" of {len(only)} counties"))
                     module = _weather if kind == "weather" else _loads
-                    summary = module.update(state,int(year),refresh=refresh,folder=os.path.join(work,kind))
+                    summary = module.update(state,int(year),refresh=refresh,folder=os.path.join(work,kind),
+                        only=only)
                     failed = int((summary.status == "failed").sum())
                     errors = [f"{state} {county} {int(year)} {kind}: {row.message}"
                         for county,row in summary[summary.status == "failed"].iterrows()]

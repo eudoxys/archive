@@ -120,7 +120,9 @@ def test_update(bucket,stub_weather): # pylint: disable=redefined-outer-name
     assert data.missing.tolist() == [5] and not stub_weather
     bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
     data = remote.update(states=["RI"],years=[YEAR])
-    assert data.missing.tolist() == [4] and data.built.tolist() == [5] and data.uploaded.tolist() == [4]
+    assert data.missing.tolist() == [4] and data.built.tolist() == [4] and data.uploaded.tolist() == [4]
+    assert sorted(x[1] for x in stub_weather) == ["Bristol","Newport","Providence","Washington"], \
+        "only the counties with missing files are built"
     files = bucket.files()
     assert files["archive/weather/RI/Kent/W_2020.csv.gz"] == b"x", "existing files are not replaced"
     assert len([x for x in files if x.startswith("archive/weather/RI/")]) == 5
