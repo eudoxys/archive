@@ -266,3 +266,24 @@ def test_missing_reference_file(tmp_path,monkeypatch):
     (folder/"T_elec_1h_other.csv.gz").unlink()
     with pytest.raises(RuntimeError,match=r"\(rerun with --debug"):
         loads._reference("AZ","Apache") # pylint: disable=protected-access
+
+def test_reference_county_with_space(tmp_path,monkeypatch):
+    """Cache folders of counties with spaces use underscores, as cache.Cache writes them"""
+    from cache import Cache # pylint: disable=import-outside-toplevel
+    monkeypatch.setattr(Cache,"CACHEDIR",str(tmp_path))
+    good = gzip.compress(b"timestamp,elec_total_MW\n",mtime=0)
+    for version,name in [(1,"R.csv.gz"),(2,"C.csv.gz"),(3,"T_elec_1h_sectors.csv.gz")]:
+        assert Cache(package="loads",version=version,path=["AZ","La Paz",name]).pathname.endswith(
+            os.path.join("AZ","La_Paz",name))
+        folder = tmp_path/"loads"/str(version)/"AZ"/"La_Paz"
+        folder.mkdir(parents=True,exist_ok=True)
+        (folder/name).write_bytes(good)
+    import sys,types # pylint: disable=import-outside-toplevel,multiple-imports
+    for name,attrs in {"loads.resstock":["RESstock"],"loads.comstock":["COMstock"],
+            "loads.residential":["Residential"],"loads.commercial":["Commercial"],"loads.total":["Total"]}.items():
+        module = types.ModuleType(name)
+        for attr in attrs:
+            stub = type(attr,(),{"BUILDING_TYPES":[],"__init__":lambda self,*a,**k:None})
+            setattr(module,attr,stub)
+        monkeypatch.setitem(sys.modules,name,module)
+    assert sorted(loads._reference("AZ","La Paz")) == sorted(loads.REFERENCE_FILES) # pylint: disable=protected-access

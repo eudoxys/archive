@@ -358,10 +358,12 @@ def _write(text:bytes,path:str):
         raise
 
 def _cachefile(state:str,county:str,name:str) -> str|None:
-    """@private Find a county file in the `loads` cache (latest cache version)"""
+    """@private Find a county file in the `loads` cache (latest cache version);
+    `cache.Cache` replaces spaces in path parts with underscores (`La_Paz`)"""
     from cache import Cache # pylint: disable=import-outside-toplevel
     found = {}
-    for path in glob.glob(os.path.join(glob.escape(Cache.CACHEDIR),"loads","*",state,county,name)):
+    for path in glob.glob(os.path.join(glob.escape(Cache.CACHEDIR),"loads","*",state,
+            glob.escape(county.replace(" ","_")),name)):
         version = path[len(Cache.CACHEDIR):].split(os.sep)[2]
         if version.isdigit():
             found[int(version)] = path
@@ -396,11 +398,12 @@ def _reference(state:str,county:str,refresh:bool=False) -> dict[str,bytes]:
         path = _cachefile(state,county,name)
         if path is None:
             from cache import Cache # pylint: disable=import-outside-toplevel
-            folders = sorted(glob.glob(os.path.join(glob.escape(Cache.CACHEDIR),"loads","*",state,county)))
+            folder = county.replace(" ","_")
+            folders = sorted(glob.glob(os.path.join(glob.escape(Cache.CACHEDIR),"loads","*",state,glob.escape(folder))))
             found = sorted({x for y in folders for x in os.listdir(y) if x.endswith(".csv.gz")
                 and x not in REFERENCE_FILES and not re.fullmatch(r"[RC][A-Z]{2}\.csv\.gz",x)})
             raise RuntimeError(f"loads did not produce {name} for {county} {state}: no "
-                f"{os.path.join(Cache.CACHEDIR,'loads','*',state,county,name)}"
+                f"{os.path.join(Cache.CACHEDIR,'loads','*',state,folder,name)}"
                 + (f" (that folder holds {', '.join(found)} besides the raw building type files; "
                     "the installed loads package may name the file differently, so check that "
                     "archive and loads are both up to date)" if found else
