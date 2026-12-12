@@ -120,7 +120,13 @@ From Python:
 
 `summary` is a data frame indexed by county with the columns `status`
 (`added`, `refreshed`, `unchanged`, `skipped`, or `failed`), `files` (the
-number of files written), and `message`.
+number of files written), and `message`. The status is about the local
+folder: `added` means files were written there for the first time,
+whatever their source. The message says where the data came from (`from
+the loads cache` when `loads` already had the reference files locally,
+`built by loads` otherwise, `estimated` for an estimate) and the folder
+written, e.g., `R.csv.gz, C.csv.gz, T_elec_1h_sectors.csv.gz from the
+loads cache; 3 files written to /tmp/archive-x1y2/loads/AZ/Graham`.
 
 Caveats
 -------
@@ -438,9 +444,11 @@ def _update_county( # pylint: disable=too-many-arguments,too-many-positional-arg
         harmonic:list[int]|None,
         refresh:bool,
         folder:str|None,
-        ) -> tuple[list[str],list[str]]:
-    """@private Write a county's files, returning the names of the files added and refreshed"""
+        ) -> tuple[list[str],list[str],list[str]]:
+    """@private Write a county's files, returning the names of the files added
+    and refreshed, and where their contents came from"""
     added,refreshed = [],[]
+    sources = []
 
     def save(name,text):
         path = pathname(state,county,name,folder)
@@ -453,6 +461,9 @@ def _update_county( # pylint: disable=too-many-arguments,too-many-positional-arg
         _write(text,path)
 
     if year == REFERENCE_YEAR:
+        cached = not refresh and all(_cachefile(state,county,x) for x in REFERENCE_FILES)
+        sources.append(f"{', '.join(REFERENCE_FILES)} "
+            + ("from the loads cache" if cached else "built by loads"))
         for name,text in _reference(state,county,refresh=refresh).items():
             _check_file(text,name,year)
             save(name,text)
@@ -466,8 +477,9 @@ def _update_county( # pylint: disable=too-many-arguments,too-many-positional-arg
             _check_hours(data,year,name)
             data.index.name = "timestamp"
             save(name,data.to_csv(index=True,header=True).encode())
+            sources.append(f"{name} estimated")
 
-    return added,refreshed
+    return added,refreshed,sources
 
 def update(
         state:str,
@@ -526,10 +538,12 @@ def update(
             _logger.debug(f"{state} {county} {year} files exist")
             continue
         try:
-            added,refreshed = _update_county(state,county,year,harmonics(state,county),refresh,folder)
+            added,refreshed,sources = _update_county(state,county,year,harmonics(state,county),refresh,folder)
             status = "added" if added else "refreshed" if refreshed else "unchanged"
-            result.append([county,status,len(added)+len(refreshed),None])
-            _logger.info(f"[{n}/{len(names)}] {state} {county} {year} {status}")
+            where = os.path.dirname(pathname(state,county,REFERENCE_FILES[0],folder))
+            message = f"{'; '.join(sources)}; {len(added)+len(refreshed)} files written to {where}"
+            result.append([county,status,len(added)+len(refreshed),message])
+            _logger.info(f"[{n}/{len(names)}] {state} {county} {year} {status} ({message})")
         except Exception as err: # pylint: disable=broad-exception-caught
             result.append([county,"failed",0,str(err) or type(err).__name__])
             _logger.warning(f"[{n}/{len(names)}] {state} {county} {year} failed ({err})",

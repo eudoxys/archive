@@ -125,3 +125,14 @@ def test_cli_errors(setup,capsys):
     with pytest.raises(SystemExit) as err:
         main(["weather","NV"])
     assert err.value.code != 0
+
+def test_source_message(setup,monkeypatch,tmp_path):
+    """The message says whether the data came from the weather cache or NSRDB"""
+    from cache import Cache # pylint: disable=import-outside-toplevel
+    monkeypatch.setattr(Cache,"CACHEDIR",str(tmp_path/"cache"))
+    folder = tmp_path/"cache"/"weather"/str(weather._weather._version)/"RI"/"Kent" # pylint: disable=protected-access
+    folder.mkdir(parents=True)
+    (folder/"W_2020.csv.gz").write_bytes(b"x")
+    result = weather.update("RI",2020)
+    assert result.loc["Kent","message"].startswith("W_2020.csv.gz from the weather cache added in ")
+    assert result.loc["Bristol","message"].startswith("W_2020.csv.gz from NSRDB added in ")

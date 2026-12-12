@@ -287,3 +287,15 @@ def test_reference_county_with_space(tmp_path,monkeypatch):
             setattr(module,attr,stub)
         monkeypatch.setitem(sys.modules,name,module)
     assert sorted(loads._reference("AZ","La Paz")) == sorted(loads.REFERENCE_FILES) # pylint: disable=protected-access
+
+def test_source_message(setup,monkeypatch):
+    """The message says where the files came from and where they were written"""
+    monkeypatch.setattr(loads,"_cachefile",lambda state,county,name:f"/cache/{name}")
+    result = loads.update("NV",REFERENCE)
+    message = result.loc["White Pine","message"]
+    assert message.startswith("R.csv.gz, C.csv.gz, T_elec_1h_sectors.csv.gz from the loads cache; "
+        f"Estimate_{REFERENCE}.csv.gz estimated; 4 files written to ")
+    assert message.endswith(os.path.join("NV","White_Pine"))
+    monkeypatch.setattr(loads,"_cachefile",lambda state,county,name:None)
+    result = loads.update("NV",REFERENCE,refresh=True)
+    assert "T_elec_1h_sectors.csv.gz built by loads" in result.loc["White Pine","message"]

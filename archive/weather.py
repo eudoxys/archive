@@ -84,6 +84,11 @@ From Python:
 
 `summary` is a data frame indexed by county with the columns `status`
 (`added`, `refreshed`, `unchanged`, or `failed`), `rows`, and `message`.
+The status is about the local folder: `added` means the file was written
+there for the first time, whatever its source. The message says where
+the data came from (`the weather cache`, when the `weather` package already
+had them locally, else `NSRDB`) and the folder written, e.g.,
+`W_2018.csv.gz from the weather cache added in /tmp/archive-x1y2/weather/AZ/Graham`.
 
 Caveats
 -------
@@ -282,18 +287,32 @@ def update(
             _logger.debug(f"{path} exists")
             continue
         try:
+            source = "the weather cache" if not refresh and _cached(state,county,year) else "NSRDB"
             data = _weather.Weather(state,county,year,refresh=refresh)
             _check_data(data,year)
             _write(pd.DataFrame(data),path)
             status = "refreshed" if existed else "added"
-            result.append([county,status,len(data),None])
-            _logger.info(f"[{n}/{len(names)}] {state} {county} {year} {status}")
+            message = f"{os.path.basename(path)} from {source} {status} in {os.path.dirname(path)}"
+            result.append([county,status,len(data),message])
+            _logger.info(f"[{n}/{len(names)}] {state} {county} {year} {status} ({message})")
         except Exception as err: # pylint: disable=broad-exception-caught
             result.append([county,"failed",None,str(err) or type(err).__name__])
             _logger.warning(f"[{n}/{len(names)}] {state} {county} {year} failed ({err})",
                 exc_info=_logger.isEnabledFor(logging.DEBUG))
 
     return pd.DataFrame(result,columns=["county","status","rows","message"]).set_index("county")
+
+def _cached(state:str,county:str,year:int) -> bool:
+    """@private Whether the `weather` package has the county's year in its
+    local cache (otherwise `weather.Weather` downloads it, from the `cache`
+    archives or NSRDB)"""
+    from cache import Cache # pylint: disable=import-outside-toplevel
+    try:
+        version = _weather._version # pylint: disable=protected-access
+    except AttributeError: # pragma: no cover
+        return False
+    folder = os.path.join(Cache.CACHEDIR,"weather",str(version),state,county.replace(" ","_"))
+    return os.path.exists(os.path.join(folder,f"W_{year}.csv.gz"))
 
 if __name__ == "__main__":
 
