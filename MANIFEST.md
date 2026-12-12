@@ -74,7 +74,8 @@ read the code; use `archive get` and `head`.
 | weather/ST/COUNTY/W_YYYY.csv.gz | hourly NSRDB weather of a county and year | `archive update`, `archive import`; about 86 kB each |
 | loads/ST/COUNTY/R.csv.gz | 2018 residential load | `archive update -k loads -y 2018`, `archive import` |
 | loads/ST/COUNTY/C.csv.gz | 2018 commercial load | as above |
-| loads/ST/COUNTY/T_elec_1h_training.csv.gz | 2018 sector loads and weather | as above |
+| loads/ST/COUNTY/T_elec_1h_sectors.csv.gz | 2018 sector loads and their sum | as above |
+| loads/ST/COUNTY/T_elec_1h_training.csv.gz | 2018 sector loads and weather (older `loads`; WECC only) | `archive import` |
 | loads/ST/COUNTY/Estimate_YYYY.csv.gz | hourly uncalibrated `elec_total_MW` estimate of a year (Estimate_2018-2022 from eudoxys/wecc) | `archive update -k loads`, `archive import` |
 | loads/ST/units.csv.gz | Census housing units by county | `archive import` (WECC states) |
 | loads/ST/MWH_*.csv | monthly retail MWh by county | `archive import` (WECC states) |

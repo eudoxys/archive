@@ -143,8 +143,9 @@ year `YYYY`, the archive is expected to hold, once updated:
      `direct_Wpms`, `diffuse_Wpms`.
 
   2. **Reference loads.** `R.csv.gz`, `C.csv.gz` and
-     `T_elec_1h_training.csv.gz` in `archive/loads/ST/COUNTY/`: the 2018
-     residential, commercial and total loads of `loads`.
+     `T_elec_1h_sectors.csv.gz` in `archive/loads/ST/COUNTY/`: the 2018
+     residential, commercial and sector loads of `loads` (with
+     `T_elec_1h_training.csv.gz` from `eudoxys/wecc` where imported).
 
   3. **Load estimates.** `archive/loads/ST/COUNTY/Estimate_YYYY.csv.gz`
      (`elec_total_MW`, uncalibrated) for every county with a cluster medoid

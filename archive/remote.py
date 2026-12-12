@@ -76,7 +76,7 @@ SOURCE = ("eudoxys","wecc","wecc")
 IMPORT_PATTERNS = {
     "weather": [r"[^/]+/W_\d{4}\.csv\.gz"],
     "loads": [
-        r"[^/]+/(R|C|T_elec_1h_training)\.csv\.gz",
+        r"[^/]+/(R|C|T_elec_1h_sectors|T_elec_1h_training)\.csv\.gz",
         r"[^/]+/Estimate_[0-9-]+\.csv\.gz",
         r"units\.csv\.gz",
         r"MWH_[0-9-]+\.csv",
@@ -433,14 +433,15 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
 
 CACHE_FILES = {
     "weather": r"W_(?P<year>\d{4})\.csv\.gz",
-    "loads": r"(?:(?:R|C|T_elec_1h_training)\.csv\.gz|Estimate_(?P<year>\d{4})\.csv\.gz)",
+    "loads": r"(?:(?:R|C|T_elec_1h_sectors|T_elec_1h_training)\.csv\.gz|Estimate_(?P<year>\d{4})\.csv\.gz)",
     }
 """County files of the `cache` folder that `upload()` archives, by kind, as
 regular expressions on the file name (`DESIGN.md` decisions 4 and 5); the
 reference load files are of `REFERENCE_YEAR`"""
 
 REFERENCE_YEAR = 2018
-"""Year of the reference load files (`R`, `C`, `T_elec_1h_training`)"""
+"""Year of the reference load files (`R`, `C`, `T_elec_1h_sectors`, and
+`T_elec_1h_training` from `eudoxys/wecc`)"""
 
 def cachedir() -> str:
     """Get the local `cache` folder
@@ -649,7 +650,7 @@ def _rebuild(path:str) -> bytes:
         frame.index.name = "timestamp"
         return _gz(frame.to_csv(index=True,header=True).encode())
     _weather._check_credentials()
-    if name in _loads.REFERENCE_FILES:
+    if name in _loads.REFERENCE_FILES: # a legacy file cannot be rebuilt
         return _gz(_loads._reference(state,county,refresh=True)[name])
     year = int(name[len("Estimate_"):len("Estimate_")+4])
     harmonic = _loads.harmonics(state,county)

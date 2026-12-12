@@ -241,3 +241,28 @@ def test_damaged_cache_file(tmp_path,monkeypatch):
         monkeypatch.setitem(sys.modules,name,module)
     with pytest.raises(RuntimeError,match=r"NV/Clark/R\.csv\.gz is a damaged gzip file \(CRC check failed"):
         loads._reference("NV","Clark") # pylint: disable=protected-access
+
+def test_missing_reference_file(tmp_path,monkeypatch):
+    """A reference file loads did not write is named, with the other files found"""
+    from cache import Cache # pylint: disable=import-outside-toplevel
+    monkeypatch.setattr(Cache,"CACHEDIR",str(tmp_path))
+    assert loads.REFERENCE_FILES == ["R.csv.gz","C.csv.gz","T_elec_1h_sectors.csv.gz"], "as loads names them"
+    folder = tmp_path/"loads"/"3"/"AZ"/"Apache"
+    folder.mkdir(parents=True)
+    good = gzip.compress(b"timestamp,elec_total_MW\n",mtime=0)
+    for name in ["R.csv.gz","C.csv.gz","RSD.csv.gz","T_elec_1h_other.csv.gz"]:
+        (folder/name).write_bytes(good)
+    import sys,types # pylint: disable=import-outside-toplevel,multiple-imports
+    for name,attrs in {"loads.resstock":["RESstock"],"loads.comstock":["COMstock"],
+            "loads.residential":["Residential"],"loads.commercial":["Commercial"],"loads.total":["Total"]}.items():
+        module = types.ModuleType(name)
+        for attr in attrs:
+            stub = type(attr,(),{"BUILDING_TYPES":[],"__init__":lambda self,*a,**k:None})
+            setattr(module,attr,stub)
+        monkeypatch.setitem(sys.modules,name,module)
+    with pytest.raises(RuntimeError,match=r"loads did not produce T_elec_1h_sectors.csv.gz for Apache AZ: no .*"
+            r"AZ/Apache/T_elec_1h_sectors.csv.gz \(that folder holds T_elec_1h_other.csv.gz besides"):
+        loads._reference("AZ","Apache") # pylint: disable=protected-access
+    (folder/"T_elec_1h_other.csv.gz").unlink()
+    with pytest.raises(RuntimeError,match=r"\(rerun with --debug"):
+        loads._reference("AZ","Apache") # pylint: disable=protected-access

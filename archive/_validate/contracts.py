@@ -6,7 +6,7 @@ contract of `DESIGN.md` decision 4 for its name:
 | file | contract |
 |---|---|
 | `archive/weather/ST/COUNTY/W_YYYY.csv.gz` | weather columns, one UTC row per hour of `YYYY` |
-| `archive/loads/ST/COUNTY/{R,C,T_elec_1h_training}.csv.gz` | `elec_total_MW` with no missing value, one UTC row per hour of 2018 |
+| `archive/loads/ST/COUNTY/{R,C,T_elec_1h_sectors,T_elec_1h_training}.csv.gz` | `elec_total_MW` with no missing value, one UTC row per hour of 2018 |
 | `archive/loads/ST/COUNTY/Estimate_YYYY.csv.gz` | only `elec_total_MW`, no missing value, one UTC row per hour of `YYYY` |
 | `archive/loads/ST/COUNTY/Estimate_YYYY-ZZZZ.csv.gz` | `elec_total_MW`, one UTC row per hour of `YYYY` through `ZZZZ` |
 | other `archive/loads/**.csv[.gz]` (state and package files) | a CSV with at least one row |
@@ -105,7 +105,7 @@ def check(path:str,data:bytes) -> str:
     if not re.search(r"\.csv(\.gz)?$",name):
         raise ValueError(f"{path} is not a CSV file (expected a .csv or .csv.gz name)")
     frame = _frame(path,data)
-    if len(parts) == 5 and name in ("R.csv.gz","C.csv.gz","T_elec_1h_training.csv.gz"):
+    if len(parts) == 5 and name in ("R.csv.gz","C.csv.gz","T_elec_1h_sectors.csv.gz","T_elec_1h_training.csv.gz"):
         _check_enduse(path,frame)
         _check_hours(path,frame,hours(REFERENCE_YEAR))
         return "reference"
@@ -118,7 +118,7 @@ def check(path:str,data:bytes) -> str:
         return "estimate" if match[2] is None else "estimates"
     if len(parts) == 5:
         raise ValueError(f"{path} is not an archived county load file (expected R.csv.gz, C.csv.gz, "
-            "T_elec_1h_training.csv.gz, or Estimate_YYYY.csv.gz)")
+            "T_elec_1h_sectors.csv.gz, T_elec_1h_training.csv.gz (from eudoxys/wecc), or Estimate_YYYY.csv.gz)")
     if frame.empty:
         raise ValueError(f"{path} has no rows")
     return "table"

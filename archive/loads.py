@@ -48,11 +48,14 @@ All counties of the state are covered, whatever their interconnection
 
      - `C.csv.gz`: commercial load (`loads.commercial.Commercial`)
 
-     - `T_elec_1h_training.csv.gz`: sector totals with 2018 weather
-       (`loads.total.Total`)
+     - `T_elec_1h_sectors.csv.gz`: 2018 sector loads and their sum
+       `elec_total_MW` (`loads.total.Total`)
 
-     These are copies of the files `loads` writes in its cache, with the same
-     names and contents as those of `eudoxys/wecc`. The raw ResStock and
+     These are copies of the files `loads` writes in its cache, with the
+     names under which `loads` looks them up. `eudoxys/wecc` holds an older
+     `T_elec_1h_training.csv.gz` (sector loads with 2018 weather), which
+     current `loads` no longer writes or reads; `archive import` still
+     copies it (`LEGACY_REFERENCE_FILES`). The raw ResStock and
      ComStock building type files (`RSD.csv.gz`, ..., `CMW.csv.gz`) are built
      in the `loads` cache but not archived (decision 5).
 
@@ -72,7 +75,7 @@ for their interconnection) have no estimate, so for years other than
 
 Each file is expected to satisfy:
 
-  1. **Shape.** The reference load files (`R`, `C`, `T_elec_1h_training`)
+  1. **Shape.** The reference load files (`R`, `C`, `T_elec_1h_sectors`)
      and the estimate have one row per hour of their year, hour-beginning,
      indexed by a UTC timestamp (8760 rows, or 8784 in a leap year), and an
      `elec_total_MW` column with no missing values. The estimate has only
@@ -153,6 +156,7 @@ References
 """
 
 import os
+import re
 import io
 import sys
 import glob
@@ -195,8 +199,15 @@ FIRST_YEAR = 1998
 REFERENCE_YEAR = 2018
 """Year of the `loads` reference data (`loads.total.Total.TRAINING_YEAR`)"""
 
-REFERENCE_FILES = ["R.csv.gz","C.csv.gz","T_elec_1h_training.csv.gz"]
-"""Reference load files required for every county in `REFERENCE_YEAR`"""
+REFERENCE_FILES = ["R.csv.gz","C.csv.gz","T_elec_1h_sectors.csv.gz"]
+"""Reference load files required for every county in `REFERENCE_YEAR`, as
+`loads` names them in its cache (`loads.residential.Residential`,
+`loads.commercial.Commercial`, `loads.total.Total`)"""
+
+LEGACY_REFERENCE_FILES = ["T_elec_1h_training.csv.gz"]
+"""Reference load files of `eudoxys/wecc` that current `loads` no longer
+writes (`T_elec_1h_training`: sector loads with 2018 weather); imported and
+accepted by the contracts, but not required"""
 
 ESTIMATE = "Estimate_{year}.csv.gz"
 """Name of the estimate file of a year"""
@@ -385,9 +396,15 @@ def _reference(state:str,county:str,refresh:bool=False) -> dict[str,bytes]:
         path = _cachefile(state,county,name)
         if path is None:
             from cache import Cache # pylint: disable=import-outside-toplevel
-            raise RuntimeError(f"loads did not produce {name} for {county} {state} (looked in "
-                f"{os.path.join(Cache.CACHEDIR,'loads','VERSION',state,county,name)}; "
-                "rerun with --debug to see the loads messages)")
+            folders = sorted(glob.glob(os.path.join(glob.escape(Cache.CACHEDIR),"loads","*",state,county)))
+            found = sorted({x for y in folders for x in os.listdir(y) if x.endswith(".csv.gz")
+                and x not in REFERENCE_FILES and not re.fullmatch(r"[RC][A-Z]{2}\.csv\.gz",x)})
+            raise RuntimeError(f"loads did not produce {name} for {county} {state}: no "
+                f"{os.path.join(Cache.CACHEDIR,'loads','*',state,county,name)}"
+                + (f" (that folder holds {', '.join(found)} besides the raw building type files; "
+                    "the installed loads package may name the file differently, so check that "
+                    "archive and loads are both up to date)" if found else
+                    " (rerun with --debug to see the loads messages)"))
         try:
             with gzip.open(path,"rb") as fh:
                 result[name] = fh.read()
