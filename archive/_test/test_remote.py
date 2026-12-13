@@ -332,3 +332,19 @@ def test_wrong_bucket(bucket,capsys): # pylint: disable=redefined-outer-name,unu
     assert main(["status","-B","no-such-bucket","-s","RI","-y","2020"]) == 1
     err = capsys.readouterr().err
     assert "listing s3://no-such-bucket/weather/RI failed (NoSuchBucket)" in err and "ARCHIVE_BUCKET" in err
+
+def test_update_uploads_each_county(bucket,stub_weather,monkeypatch): # pylint: disable=redefined-outer-name
+    """Each county is uploaded when built, so an interruption keeps the finished ones"""
+    fake = weather._weather.Weather # pylint: disable=protected-access
+    def interrupted(state,county,year,refresh=False):
+        if county == "Newport":
+            raise KeyboardInterrupt
+        return fake(state,county,year,refresh)
+    monkeypatch.setattr(weather._weather,"Weather",interrupted) # pylint: disable=protected-access
+    with pytest.raises(KeyboardInterrupt):
+        remote.update(states=["RI"],years=[YEAR])
+    assert sorted(x.split("/")[3] for x in bucket.files()) == ["Bristol","Kent"], "counties before Newport kept"
+    monkeypatch.setattr(weather._weather,"Weather",fake) # pylint: disable=protected-access
+    data = remote.update(states=["RI"],years=[YEAR])
+    assert data.missing.tolist() == [3] and data.uploaded.tolist() == [3]
+    assert len(stub_weather) == 5, "Bristol and Kent are not built again"

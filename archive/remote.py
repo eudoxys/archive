@@ -362,7 +362,7 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
                 transfer("loads",paths,f"{ROOT}/loads")
     return pd.DataFrame(rows,columns=["group","files","copied","missing","uploaded"])
 
-def update( # pylint: disable=too-many-arguments,too-many-locals
+def update( # pylint: disable=too-many-arguments,too-many-locals,too-many-branches,too-many-statements
         interconnection:str|None=None,
         states:list[str]|None=None,
         years:list[int]|None=None,
@@ -396,6 +396,10 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
         columns `state`, `kind`, `year`, `missing`, `built`, `failed`,
         `uploaded`, and `errors` (one `ST COUNTY YEAR KIND: message` per
         county that failed to build)
+
+    Counties are built one at a time, and each county's files are uploaded
+    as soon as they are built, so an interrupted update keeps the counties
+    already done, and running it again continues with the rest.
     """
     # pylint: disable=import-outside-toplevel
     from archive import weather as _weather
@@ -412,24 +416,33 @@ def update( # pylint: disable=too-many-arguments,too-many-locals
                 built = failed = uploaded = 0
                 errors = []
                 if (missing or refresh) and not dry_run:
-                    # only the counties with a missing file (all with refresh): the work
-                    # folder starts empty, so the module would otherwise build every county
-                    only = None if refresh else sorted(set(group.county[~group.exists]))
+                    # only the counties with a missing file (all with refresh), one at a
+                    # time, each uploaded as soon as it is built
+                    todo = group if refresh else group[~group.exists]
+                    counties = list(dict.fromkeys(todo.county))
                     _logger.info(f"{state} {kind} {int(year)}: building {missing} missing files"
-                        + (" (refreshing all)" if refresh else f" of {len(only)} counties"))
+                        + (" (refreshing all)" if refresh else "") + f" of {len(counties)} counties")
                     module = _weather if kind == "weather" else _loads
-                    summary = module.update(state,int(year),refresh=refresh,folder=os.path.join(work,kind),
-                        only=only)
-                    failed = int((summary.status == "failed").sum())
-                    errors = [f"{state} {county} {int(year)} {kind}: {row.message}"
-                        for county,row in summary[summary.status == "failed"].iterrows()]
-                    built = int(summary.status.isin(["added","refreshed"]).sum())
-                    paths = group.path if refresh else group.path[~group.exists]
-                    names = [x[len(ROOT)+1:] for x in paths]
-                    names = [x for x in names if os.path.exists(os.path.join(work,x))]
-                    if names:
-                        result = push(work,names,f"Update {kind} {state} {year}",bucket)
-                        uploaded = int(result.uploaded.sum())
+                    for n,county in enumerate(counties,1):
+                        summary = module.update(state,int(year),refresh=refresh,
+                            folder=os.path.join(work,kind),only=[county])
+                        row = summary.loc[county]
+                        if row.status == "failed":
+                            failed += 1
+                            errors.append(f"{state} {county} {int(year)} {kind}: {row.message}")
+                            _logger.info(f"[{n}/{len(counties)}] {state} {county} {int(year)} {kind} "
+                                f"failed: {row.message}")
+                            continue
+                        built += int(row.status in ("added","refreshed"))
+                        names = [x[len(ROOT)+1:] for x in todo.path[todo.county == county]]
+                        names = [x for x in names if os.path.exists(os.path.join(work,x))]
+                        done = 0
+                        if names:
+                            result = push(work,names,f"Update {kind} {state} {year}",bucket)
+                            done = int(result.uploaded.sum())
+                            uploaded += done
+                        _logger.info(f"[{n}/{len(counties)}] {state} {county} {int(year)} {kind} "
+                            f"{row.status}, {done} files uploaded")
                 rows.append([state,kind,int(year),missing,built,failed,uploaded,errors])
                 _logger.info(f"{state} {kind} {year}: {missing} missing, {built} built, "
                     f"{failed} failed, {uploaded} uploaded")

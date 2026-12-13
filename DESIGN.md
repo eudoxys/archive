@@ -175,7 +175,8 @@ WECC state. `remote.status(...)` returns one row per required file:
    `weather.update` or `loads.update` into a local work folder (default
    `archive/` of the working copy, ignored when not a clone).
 3. **Check.** Each file passes its contract check before it is written.
-4. **Upload.** Put the new or changed files of a state into the bucket,
+4. **Upload.** As soon as a county is built, put its new or changed files
+   into the bucket (so an interrupted update keeps every finished county),
    one object per file, skipping files whose MD5 matches the stored ETag
    and never deleting (decisions 8 and 20); the upload's description
    (`Update weather NV 2025`) is stored as object metadata.
