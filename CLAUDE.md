@@ -85,8 +85,6 @@ credentials and takes seconds (weather) to minutes (loads) per county.
 - The bucket does not exist until the Open Data application is accepted;
   the name and region are assumptions (DESIGN.md open question 4).
 - Unauthenticated GitHub API reads (of `eudoxys/wecc`) are limited to 60/hour.
-- `cache` still reads `eudoxys/wecc` through `raw.githubusercontent.com`
-  until its change to read the bucket (decision 14) is merged.
 
 ## Working rules
 
