@@ -279,6 +279,10 @@ data = pd.read_csv("https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/N
     index_col=0, parse_dates=[0])
 ```
 
+The bucket's landing page, `s3/index.html` in this repository, shows the
+same instructions and the use of the `weather` and `loads` packages; see
+section 5.5.
+
 ### 5.2 Usage and cost
 
 Under the sponsorship the account's S3 charges go to AWS. Check the
@@ -304,3 +308,20 @@ aws s3api copy-object --bucket eudoxys-archive --key weather/NV/Clark/W_2020.csv
 ```
 
 Earlier versions are kept for 90 days (section 2.2).
+
+### 5.5 Publish the landing page
+
+`s3/index.html` is the bucket's landing page, served at
+<https://eudoxys-archive.s3.us-west-2.amazonaws.com/index.html>. It is not
+a data file, so the `archive` commands do not upload it; a writer copies
+it to the bucket root after each change:
+
+```bash
+aws s3 cp s3/index.html s3://eudoxys-archive/index.html \
+    --content-type "text/html; charset=utf-8" --cache-control "max-age=3600"
+```
+
+The anonymous read policy (section 2.3) covers it. Give its URL as the
+documentation link in the Open Data registry entry (section 1). If the
+bucket name or region differ from the defaults, change the URLs in the
+page first.

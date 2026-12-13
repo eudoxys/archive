@@ -61,7 +61,7 @@ REGION = "us-west-2"
 ROOT = "archive"
 """Repository folder that the bucket's keys are relative to"""
 
-CONTENT_TYPES = {".gz":"application/gzip",".csv":"text/csv"}
+CONTENT_TYPES = {".gz":"application/gzip",".csv":"text/csv",".html":"text/html"}
 """Content type of uploaded objects, by file extension"""
 
 class StorageError(Exception):

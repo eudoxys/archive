@@ -39,6 +39,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 | `archive/github.py` | GitHub REST API client `Repo` (contents, trees, blobs, commits, refs); reads `eudoxys/wecc` | tested by `_test/test_github.py` (fake API; one `network` test) |
 | `archive/storage.py` | S3 client `Bucket` of the archive data (anonymous reads, credentialed writes, no deletes) | tested by `_test/test_storage.py` (moto) |
 | `archive/README.md` | bucket setup and operation: Open Data application, bucket and IAM policies, credentials for the CLI and CI | |
+| `s3/index.html` | landing page of the bucket (`index.html` at the bucket root): contents, direct access, `weather` and `loads` usage | published by hand, see `archive/README.md` section 5.5 |
 | `archive/regions.py` | interconnections, states, counties (`fips` `SYSTEM`) | tested by `_test/test_regions.py` |
 | `archive/weather.py` | build county weather files (`archive weather ST YEAR`) | from `eudoxys/wecc` `wecc/weather.py`; tested by `_test/test_weather.py`; needs NSRDB credentials to download |
 | `archive/loads.py` | build county load files (`archive loads ST YEAR`) via `loads` | from `eudoxys/wecc` `wecc/loads.py`; tested by `_test/test_loads.py`; reads `clusters.csv`, `clusters_harmonics.csv` |
