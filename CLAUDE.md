@@ -78,15 +78,14 @@ credentials and takes seconds (weather) to minutes (loads) per county.
 
 ## Known rough edges (don't "fix" silently; mention or ask)
 
-- No data are archived yet; the MANIFEST data rows are "(optional)" until
-  they are.
+- The bucket is only partly filled: as of 2026-12-13 it has weather for 22
+  states and DC, and loads for 23 states and DC, not necessarily every county, year, or
+  file; `archive status` shows what is missing.
 - EAST and ERCOT medoids use `loads.DEFAULT_HARMONICS` (assumption,
   decision 12) until their harmonics are chosen.
 - The bucket does not exist until the Open Data application is accepted;
   the name and region are assumptions (DESIGN.md open question 4).
 - Unauthenticated GitHub API reads (of `eudoxys/wecc`) are limited to 60/hour.
-- `cache` still reads `eudoxys/wecc` through `raw.githubusercontent.com`
-  until its change to read the bucket (decision 14) is merged.
 
 ## Working rules
 

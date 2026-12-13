@@ -24,7 +24,7 @@
 
 # Sibling packages
 
-- [ ] eudoxys/cache: read the archive bucket anonymously over HTTPS (then `eudoxys/wecc`) (decision 14)
+- [x] eudoxys/cache: read the archive bucket anonymously over HTTPS (then `eudoxys/wecc`) (decision 14; eudoxys/cache#3)
 
 # Planned
 
