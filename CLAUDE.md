@@ -78,8 +78,9 @@ credentials and takes seconds (weather) to minutes (loads) per county.
 
 ## Known rough edges (don't "fix" silently; mention or ask)
 
-- No data are archived yet; the MANIFEST data rows are "(optional)" until
-  they are.
+- The bucket is only partly filled: as of 2026-12-13 it has weather for 23
+  states (and DC) and loads for 24, not necessarily every county, year, or
+  file; `archive status` shows what is missing.
 - EAST and ERCOT medoids use `loads.DEFAULT_HARMONICS` (assumption,
   decision 12) until their harmonics are chosen.
 - The bucket does not exist until the Open Data application is accepted;
