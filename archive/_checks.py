@@ -64,6 +64,26 @@ def hours_problem(index,first:int,last:int|None=None) -> str|None:
         parts.append("the rows are not in time order")
     return "; ".join(parts)
 
+SECTOR_FILES = {"R.csv.gz":"residential (ResStock)","C.csv.gz":"commercial (ComStock)"}
+"""Reference files of one building sector, which `loads` writes with every
+value missing when the county has no building of that sector in the stock
+model (e.g., Loving TX, population about 60, has no ResStock buildings)"""
+
+def no_buildings(name:str,data:pd.DataFrame,column:str) -> str|None:
+    """Describe a sector file with no buildings (every `column` value missing)
+
+    Returns
+    -------
+
+      - `str|None`: a note such as `R.csv.gz: no residential (ResStock)
+        buildings in this county (every elec_total_MW value is missing)`,
+        or `None` if `name` is not a sector file or has a value
+    """
+    if name in SECTOR_FILES and column in data.columns and len(data) and data[column].isna().all():
+        return (f"{name}: no {SECTOR_FILES[name]} buildings in this county "
+            f"(every {column} value is missing)")
+    return None
+
 def missing_values(data:pd.DataFrame,column:str) -> str|None:
     """Describe the missing values of a column
 

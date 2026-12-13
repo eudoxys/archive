@@ -6,7 +6,7 @@ contract of `DESIGN.md` decision 4 for its name:
 | file | contract |
 |---|---|
 | `archive/weather/ST/COUNTY/W_YYYY.csv.gz` | weather columns, one UTC row per hour of `YYYY` |
-| `archive/loads/ST/COUNTY/{R,C,T_elec_1h_sectors,T_elec_1h_training}.csv.gz` | `elec_total_MW` with no missing value, one UTC row per hour of 2018 |
+| `archive/loads/ST/COUNTY/{R,C,T_elec_1h_sectors,T_elec_1h_training}.csv.gz` | `elec_total_MW` with no missing value (R and C may have every value missing: no buildings of the sector), one UTC row per hour of 2018 |
 | `archive/loads/ST/COUNTY/Estimate_YYYY.csv.gz` | only `elec_total_MW`, no missing value, one UTC row per hour of `YYYY` |
 | `archive/loads/ST/COUNTY/Estimate_YYYY-ZZZZ.csv.gz` | `elec_total_MW`, one UTC row per hour of `YYYY` through `ZZZZ` |
 | other `archive/loads/**.csv[.gz]` (state and package files) | a CSV with at least one row |
@@ -24,7 +24,7 @@ import zlib
 import pandas as pd
 
 from archive import regions
-from archive._checks import hours, hours_problem, missing_values
+from archive._checks import hours, hours_problem, missing_values, no_buildings
 
 WEATHER_COLUMNS = ["temperature_degF","humidity_pc","global_Wpms","direct_Wpms","diffuse_Wpms"]
 """Columns of a weather file after the `timestamp` index"""
@@ -56,9 +56,12 @@ def _check_hours(path:str,data:pd.DataFrame,index:pd.DatetimeIndex):
         raise ValueError(f"{path}: {problem}")
 
 def _check_enduse(path:str,data:pd.DataFrame):
-    """@private Raise unless the frame has a complete `elec_total_MW` column"""
+    """@private Raise unless the frame has a complete `elec_total_MW` column
+    (or, for a sector file, one with every value missing: no buildings)"""
     if ENDUSE not in data.columns:
         raise ValueError(f"{path} has no {ENDUSE} column (columns are {list(data.columns)})")
+    if no_buildings(path.rsplit("/",1)[-1],data,ENDUSE):
+        return
     problem = missing_values(data,ENDUSE)
     if problem:
         raise ValueError(f"{path} has {problem}")

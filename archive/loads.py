@@ -78,7 +78,11 @@ Each file is expected to satisfy:
   1. **Shape.** The reference load files (`R`, `C`, `T_elec_1h_sectors`)
      and the estimate have one row per hour of their year, hour-beginning,
      indexed by a UTC timestamp (8760 rows, or 8784 in a leap year), and an
-     `elec_total_MW` column with no missing values. The estimate has only
+     `elec_total_MW` column with no missing values, except that `R.csv.gz`
+     or `C.csv.gz` has every value missing when the stock model has no
+     building of its sector in the county (e.g., no ResStock buildings in
+     Loving TX); such a file is archived as `loads` wrote it, and the update
+     message says so. The estimate has only
      that column (after the `timestamp` index).
 
   2. **Integrity.** A file is only replaced after the new data passes check 1
@@ -176,7 +180,7 @@ import tempfile
 import pandas as pd
 
 from archive import regions
-from archive._checks import hours_problem, missing_values
+from archive._checks import hours_problem, missing_values, no_buildings
 from archive import weather as _archive_weather
 
 _logger = logging.getLogger(__file__)
@@ -338,21 +342,27 @@ def _check_year(year:int):
     if not isinstance(year,int) or not FIRST_YEAR <= year <= last:
         raise ValueError(f"{year=} is not available (valid years are {FIRST_YEAR} to {last})")
 
-def _check_hours(data:pd.DataFrame,year:int,name:str):
-    """@private Raise `ValueError` if a load frame does not satisfy the file contract"""
+def _check_hours(data:pd.DataFrame,year:int,name:str) -> str|None:
+    """@private Raise `ValueError` if a load frame does not satisfy the file
+    contract; return a note for a sector file with no buildings"""
     if ENDUSE not in data.columns:
         raise ValueError(f"{name} has no {ENDUSE} column (columns are {list(data.columns)})")
     problem = hours_problem(data.index,year)
     if problem:
         raise ValueError(f"{name}: {problem}")
+    note = no_buildings(name,data,ENDUSE)
+    if note:
+        return note
     problem = missing_values(data,ENDUSE)
     if problem:
         raise ValueError(f"{name} has {problem}")
+    return None
 
-def _check_file(text:bytes,name:str,year:int):
-    """@private Raise `ValueError` if a reference file's CSV text is not valid"""
+def _check_file(text:bytes,name:str,year:int) -> str|None:
+    """@private Raise `ValueError` if a reference file's CSV text is not valid;
+    return a note for a sector file with no buildings"""
     data = pd.read_csv(io.BytesIO(text),index_col=[0],parse_dates=[0])
-    _check_hours(data,year,name)
+    return _check_hours(data,year,name)
 
 def _write(text:bytes,path:str):
     """@private Write CSV text to a file atomically, gzipped without a timestamp"""
@@ -468,7 +478,9 @@ def _update_county( # pylint: disable=too-many-arguments,too-many-positional-arg
         sources.append(f"{', '.join(REFERENCE_FILES)} "
             + ("from the loads cache" if cached else "built by loads"))
         for name,text in _reference(state,county,refresh=refresh).items():
-            _check_file(text,name,year)
+            note = _check_file(text,name,year)
+            if note:
+                sources.append(note)
             save(name,text)
 
     if harmonic is not None:

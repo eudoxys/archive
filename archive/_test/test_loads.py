@@ -304,3 +304,22 @@ def test_only(setup):
     """`only` limits the update to some counties"""
     result = loads.update("NV",REFERENCE,only=["Clark"])
     assert list(result.index) == ["Clark"] and result.status.tolist() == ["added"]
+
+def test_no_buildings(setup,monkeypatch):
+    """A sector file with no buildings (every value missing) is archived and reported"""
+    index = pd.date_range("2018-01-01","2019-01-01",freq="1h",tz="UTC",inclusive="left",name="timestamp")
+    empty = pd.DataFrame({loads.ENDUSE:float("nan")},index=index).to_csv().encode()
+    good = pd.DataFrame({loads.ENDUSE:1.0},index=index).to_csv().encode()
+    def reference(state,county,refresh=False): # pylint: disable=unused-argument
+        return {"R.csv.gz":empty,"C.csv.gz":good,"T_elec_1h_sectors.csv.gz":good}
+    monkeypatch.setattr(loads,"_reference",reference)
+    result = loads.update("TX",REFERENCE,only=["Loving"])
+    assert result.loc["Loving","status"] == "added"
+    assert "R.csv.gz: no residential (ResStock) buildings in this county" in result.loc["Loving","message"]
+    from archive._validate import contracts # pylint: disable=import-outside-toplevel
+    assert contracts.check("archive/loads/TX/Loving/R.csv.gz",gzip.compress(empty)) == "reference"
+    partly = pd.DataFrame({loads.ENDUSE:[float("nan")]+[1.0]*(len(index)-1)},index=index).to_csv().encode()
+    with pytest.raises(ValueError,match="1 missing elec_total_MW values"):
+        contracts.check("archive/loads/TX/Loving/R.csv.gz",gzip.compress(partly))
+    with pytest.raises(ValueError,match="8760 missing"):
+        contracts.check("archive/loads/TX/Loving/T_elec_1h_sectors.csv.gz",gzip.compress(empty))
