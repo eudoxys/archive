@@ -1,0 +1,106 @@
+name: Update archive
+
+# Adds the missing county weather files of the last complete year (or of
+# the year given) to the archive bucket, one job per state, then checks
+# the files of each updated state (DESIGN.md decisions 15 and 20). Load
+# files are updated by hand (`archive update -k loads`).
+#
+# Needs (see archive/README.md):
+#   - secret NSRDB_CREDENTIALS: contents of ~/.nsrdb/credentials.json
+#     (see `weather register`)
+#   - secret AWS_ROLE_ARN: ARN of the IAM role the workflow assumes through
+#     GitHub OIDC to write the bucket
+#   - variables ARCHIVE_BUCKET and ARCHIVE_REGION (optional; default
+#     eudoxys-archive in us-west-2)
+on:
+  schedule:
+    - cron: "0 6 3 * *" # monthly, 06:00 UTC on the 3rd
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "Weather years, e.g., 2025 or 2018-2025 (default last year)"
+        required: false
+      interconnection:
+        description: "WECC, EAST, or ERCOT (default all)"
+        required: false
+      state:
+        description: "One state (default all states of the interconnection)"
+        required: false
+
+concurrency:
+  group: update-archive
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write # GitHub OIDC token for the AWS role
+
+env:
+  ARCHIVE_BUCKET: ${{ vars.ARCHIVE_BUCKET }}
+  ARCHIVE_REGION: ${{ vars.ARCHIVE_REGION }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      states: ${{ steps.plan.outputs.states }}
+      year: ${{ steps.plan.outputs.year }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: requirements.txt
+    - run: pip install .
+    - id: plan
+      env:
+        YEAR: ${{ inputs.year }}
+        IC: ${{ inputs.interconnection }}
+        STATE: ${{ inputs.state }}
+      run: |
+        year=${YEAR:-$(( $(date -u +%Y) - 1 ))}
+        if [ -n "$STATE" ]; then
+          states="[\"${STATE^^}\"]"
+        else
+          states=$(archive states ${IC:+-i "$IC"} | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().split()))')
+        fi
+        echo "year=$year" >> "$GITHUB_OUTPUT"
+        echo "states=$states" >> "$GITHUB_OUTPUT"
+
+  update:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350 # under the 6-hour job limit; a rerun continues where this stopped
+    strategy:
+      fail-fast: false
+      max-parallel: 2 # NSRDB rate limits
+      matrix:
+        state: ${{ fromJSON(needs.plan.outputs.states) }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+        cache: pip
+        cache-dependency-path: requirements.txt
+    - run: pip install .
+    - name: Write NSRDB credentials
+      env:
+        NSRDB_CREDENTIALS: ${{ secrets.NSRDB_CREDENTIALS }}
+      run: |
+        mkdir -p ~/.nsrdb
+        printf '%s' "$NSRDB_CREDENTIALS" > ~/.nsrdb/credentials.json
+    - name: Assume the archive writer role
+      uses: aws-actions/configure-aws-credentials@v4
+      with:
+        role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+        aws-region: ${{ vars.ARCHIVE_REGION || 'us-west-2' }}
+    - name: Build and upload missing weather files
+      run: |
+        archive update -s "${{ matrix.state }}" -y "${{ needs.plan.outputs.year }}" -k weather
+    - name: Check the state's archived weather files
+      if: ${{ !cancelled() }}
+      run: |
+        python3 -m archive._validate.validate_files --bucket -s "${{ matrix.state }}" -k weather \
+          -y "${{ needs.plan.outputs.year }}"

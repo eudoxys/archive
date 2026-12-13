@@ -1,0 +1,408 @@
+county_st,interconnection,medoid
+Apache AZ,WECC,Lincoln OR
+Cochise AZ,WECC,San Luis Obispo CA
+Coconino AZ,WECC,San Luis Obispo CA
+Gila AZ,WECC,Spokane WA
+Graham AZ,WECC,Multnomah OR
+Greenlee AZ,WECC,Lincoln OR
+La Paz AZ,WECC,Maricopa AZ
+Maricopa AZ,WECC,Maricopa AZ
+Mohave AZ,WECC,Multnomah OR
+Navajo AZ,WECC,Multnomah OR
+Pima AZ,WECC,Maricopa AZ
+Pinal AZ,WECC,Maricopa AZ
+Santa Cruz AZ,WECC,Maricopa AZ
+Yavapai AZ,WECC,Multnomah OR
+Yuma AZ,WECC,Maricopa AZ
+Alameda CA,WECC,San Luis Obispo CA
+Alpine CA,WECC,Lincoln OR
+Amador CA,WECC,Lincoln OR
+Butte CA,WECC,San Luis Obispo CA
+Calaveras CA,WECC,Lincoln OR
+Colusa CA,WECC,Spokane WA
+Contra Costa CA,WECC,Solano CA
+Del Norte CA,WECC,Multnomah OR
+El Dorado CA,WECC,Lincoln OR
+Fresno CA,WECC,Solano CA
+Glenn CA,WECC,Lincoln OR
+Humboldt CA,WECC,Spokane WA
+Imperial CA,WECC,Solano CA
+Inyo CA,WECC,San Luis Obispo CA
+Kern CA,WECC,Solano CA
+Kings CA,WECC,San Luis Obispo CA
+Lake CA,WECC,San Luis Obispo CA
+Lassen CA,WECC,Lincoln OR
+Los Angeles CA,WECC,Solano CA
+Madera CA,WECC,San Luis Obispo CA
+Marin CA,WECC,Multnomah OR
+Mariposa CA,WECC,Maricopa AZ
+Mendocino CA,WECC,Spokane WA
+Merced CA,WECC,San Luis Obispo CA
+Modoc CA,WECC,Spokane WA
+Mono CA,WECC,Maricopa AZ
+Monterey CA,WECC,Multnomah OR
+Napa CA,WECC,Spokane WA
+Nevada CA,WECC,Spokane WA
+Orange CA,WECC,Solano CA
+Placer CA,WECC,Multnomah OR
+Plumas CA,WECC,Lincoln OR
+Riverside CA,WECC,Solano CA
+Sacramento CA,WECC,Solano CA
+San Benito CA,WECC,Multnomah OR
+San Bernardino CA,WECC,Solano CA
+San Diego CA,WECC,San Luis Obispo CA
+San Francisco CA,WECC,San Luis Obispo CA
+San Joaquin CA,WECC,San Luis Obispo CA
+San Luis Obispo CA,WECC,San Luis Obispo CA
+San Mateo CA,WECC,San Luis Obispo CA
+Santa Barbara CA,WECC,San Luis Obispo CA
+Santa Clara CA,WECC,San Luis Obispo CA
+Santa Cruz CA,WECC,San Luis Obispo CA
+Shasta CA,WECC,Solano CA
+Sierra CA,WECC,Lincoln OR
+Siskiyou CA,WECC,Lincoln OR
+Solano CA,WECC,Solano CA
+Sonoma CA,WECC,Multnomah OR
+Stanislaus CA,WECC,San Luis Obispo CA
+Sutter CA,WECC,San Luis Obispo CA
+Tehama CA,WECC,Multnomah OR
+Trinity CA,WECC,Maricopa AZ
+Tulare CA,WECC,San Luis Obispo CA
+Tuolumne CA,WECC,Spokane WA
+Ventura CA,WECC,San Luis Obispo CA
+Yolo CA,WECC,San Luis Obispo CA
+Yuba CA,WECC,Solano CA
+Adams CO,WECC,Multnomah OR
+Alamosa CO,WECC,Spokane WA
+Arapahoe CO,WECC,Multnomah OR
+Archuleta CO,WECC,Multnomah OR
+Baca CO,WECC,Lincoln OR
+Bent CO,WECC,Multnomah OR
+Boulder CO,WECC,Multnomah OR
+Broomfield CO,WECC,Multnomah OR
+Chaffee CO,WECC,Lincoln OR
+Cheyenne CO,WECC,Lincoln OR
+Clear Creek CO,WECC,Multnomah OR
+Conejos CO,WECC,Spokane WA
+Costilla CO,WECC,Spokane WA
+Crowley CO,WECC,Lincoln OR
+Custer CO,WECC,Multnomah OR
+Delta CO,WECC,Multnomah OR
+Denver CO,WECC,Multnomah OR
+Dolores CO,WECC,Lincoln OR
+Douglas CO,WECC,Multnomah OR
+Eagle CO,WECC,Spokane WA
+El Paso CO,WECC,Multnomah OR
+Elbert CO,WECC,Multnomah OR
+Fremont CO,WECC,Multnomah OR
+Garfield CO,WECC,Multnomah OR
+Gilpin CO,WECC,San Luis Obispo CA
+Grand CO,WECC,Lincoln OR
+Gunnison CO,WECC,Lincoln OR
+Hinsdale CO,WECC,Lincoln OR
+Huerfano CO,WECC,Maricopa AZ
+Jackson CO,WECC,Lincoln OR
+Jefferson CO,WECC,Multnomah OR
+Kiowa CO,WECC,Lincoln OR
+Kit Carson CO,WECC,Lincoln OR
+La Plata CO,WECC,Multnomah OR
+Lake CO,WECC,Spokane WA
+Larimer CO,WECC,Spokane WA
+Las Animas CO,WECC,Spokane WA
+Lincoln CO,WECC,Lincoln OR
+Logan CO,WECC,Lincoln OR
+Mesa CO,WECC,Multnomah OR
+Mineral CO,WECC,Spokane WA
+Moffat CO,WECC,Spokane WA
+Montezuma CO,WECC,Spokane WA
+Montrose CO,WECC,Spokane WA
+Morgan CO,WECC,Spokane WA
+Otero CO,WECC,San Luis Obispo CA
+Ouray CO,WECC,Maricopa AZ
+Park CO,WECC,Lincoln OR
+Phillips CO,WECC,Lincoln OR
+Pitkin CO,WECC,Spokane WA
+Prowers CO,WECC,Lincoln OR
+Pueblo CO,WECC,Multnomah OR
+Rio Blanco CO,WECC,Lincoln OR
+Rio Grande CO,WECC,Lincoln OR
+Routt CO,WECC,Spokane WA
+Saguache CO,WECC,Lincoln OR
+San Juan CO,WECC,Lincoln OR
+San Miguel CO,WECC,Maricopa AZ
+Sedgwick CO,WECC,Lincoln OR
+Summit CO,WECC,Lincoln OR
+Teller CO,WECC,Multnomah OR
+Washington CO,WECC,Lincoln OR
+Weld CO,WECC,Spokane WA
+Yuma CO,WECC,Lincoln OR
+Ada ID,WECC,Multnomah OR
+Adams ID,WECC,Lincoln OR
+Bannock ID,WECC,Spokane WA
+Bear Lake ID,WECC,Lincoln OR
+Benewah ID,WECC,Lincoln OR
+Bingham ID,WECC,Lincoln OR
+Blaine ID,WECC,Lincoln OR
+Boise ID,WECC,Multnomah OR
+Bonner ID,WECC,Lincoln OR
+Bonneville ID,WECC,Spokane WA
+Boundary ID,WECC,Lincoln OR
+Butte ID,WECC,Lincoln OR
+Camas ID,WECC,Lincoln OR
+Canyon ID,WECC,Spokane WA
+Caribou ID,WECC,Lincoln OR
+Cassia ID,WECC,Lincoln OR
+Clark ID,WECC,Spokane WA
+Clearwater ID,WECC,Lincoln OR
+Custer ID,WECC,Lincoln OR
+Elmore ID,WECC,Lincoln OR
+Franklin ID,WECC,Lincoln OR
+Fremont ID,WECC,Lincoln OR
+Gem ID,WECC,Lincoln OR
+Gooding ID,WECC,Lincoln OR
+Idaho ID,WECC,Lincoln OR
+Jefferson ID,WECC,Lincoln OR
+Jerome ID,WECC,Lincoln OR
+Kootenai ID,WECC,Spokane WA
+Latah ID,WECC,Lincoln OR
+Lemhi ID,WECC,Lincoln OR
+Lewis ID,WECC,Lincoln OR
+Lincoln ID,WECC,Lincoln OR
+Madison ID,WECC,Spokane WA
+Minidoka ID,WECC,Lincoln OR
+Nez Perce ID,WECC,Lincoln OR
+Oneida ID,WECC,Lincoln OR
+Owyhee ID,WECC,Lincoln OR
+Payette ID,WECC,Lincoln OR
+Power ID,WECC,Lincoln OR
+Shoshone ID,WECC,Lincoln OR
+Teton ID,WECC,Lincoln OR
+Twin Falls ID,WECC,Lincoln OR
+Valley ID,WECC,Lincoln OR
+Washington ID,WECC,Lincoln OR
+Beaverhead MT,WECC,Spokane WA
+Big Horn MT,WECC,Lincoln OR
+Blaine MT,WECC,Lincoln OR
+Broadwater MT,WECC,Lincoln OR
+Carbon MT,WECC,Lincoln OR
+Carter MT,WECC,Lincoln OR
+Cascade MT,WECC,Multnomah OR
+Chouteau MT,WECC,Lincoln OR
+Custer MT,WECC,Multnomah OR
+Deer Lodge MT,WECC,Lincoln OR
+Fergus MT,WECC,Lincoln OR
+Flathead MT,WECC,Lincoln OR
+Gallatin MT,WECC,Lincoln OR
+Garfield MT,WECC,Lincoln OR
+Glacier MT,WECC,Spokane WA
+Golden Valley MT,WECC,Lincoln OR
+Granite MT,WECC,Spokane WA
+Hill MT,WECC,Lincoln OR
+Jefferson MT,WECC,Lincoln OR
+Judith Basin MT,WECC,Lincoln OR
+Lake MT,WECC,Spokane WA
+Lewis and Clark MT,WECC,Multnomah OR
+Liberty MT,WECC,Lincoln OR
+Lincoln MT,WECC,Lincoln OR
+Madison MT,WECC,Lincoln OR
+McCone MT,WECC,Lincoln OR
+Meagher MT,WECC,Multnomah OR
+Mineral MT,WECC,Lincoln OR
+Missoula MT,WECC,Spokane WA
+Musselshell MT,WECC,Lincoln OR
+Park MT,WECC,Spokane WA
+Petroleum MT,WECC,Lincoln OR
+Phillips MT,WECC,Lincoln OR
+Pondera MT,WECC,Lincoln OR
+Powder River MT,WECC,Lincoln OR
+Powell MT,WECC,Lincoln OR
+Prairie MT,WECC,Lincoln OR
+Ravalli MT,WECC,Lincoln OR
+Rosebud MT,WECC,Multnomah OR
+Sanders MT,WECC,Lincoln OR
+Silver Bow MT,WECC,Lincoln OR
+Stillwater MT,WECC,Lincoln OR
+Sweet Grass MT,WECC,Lincoln OR
+Teton MT,WECC,Lincoln OR
+Toole MT,WECC,Lincoln OR
+Treasure MT,WECC,Lincoln OR
+Valley MT,WECC,Lincoln OR
+Wheatland MT,WECC,Spokane WA
+Yellowstone MT,WECC,Spokane WA
+Bernalillo NM,WECC,Solano CA
+Catron NM,WECC,Multnomah OR
+Chaves NM,WECC,Multnomah OR
+Cibola NM,WECC,Maricopa AZ
+Colfax NM,WECC,Lincoln OR
+De Baca NM,WECC,Solano CA
+Doña Ana NM,WECC,Maricopa AZ
+Eddy NM,WECC,Spokane WA
+Grant NM,WECC,Lincoln OR
+Guadalupe NM,WECC,Lincoln OR
+Harding NM,WECC,Lincoln OR
+Hidalgo NM,WECC,Multnomah OR
+Lincoln NM,WECC,Multnomah OR
+Los Alamos NM,WECC,Spokane WA
+Luna NM,WECC,Maricopa AZ
+McKinley NM,WECC,Lincoln OR
+Mora NM,WECC,Spokane WA
+Otero NM,WECC,Maricopa AZ
+Rio Arriba NM,WECC,Multnomah OR
+San Juan NM,WECC,Multnomah OR
+San Miguel NM,WECC,Multnomah OR
+Sandoval NM,WECC,San Luis Obispo CA
+Santa Fe NM,WECC,San Luis Obispo CA
+Sierra NM,WECC,Maricopa AZ
+Socorro NM,WECC,Multnomah OR
+Taos NM,WECC,Spokane WA
+Torrance NM,WECC,Multnomah OR
+Union NM,WECC,Lincoln OR
+Valencia NM,WECC,Maricopa AZ
+Carson City NV,WECC,Maricopa AZ
+Churchill NV,WECC,Spokane WA
+Clark NV,WECC,Maricopa AZ
+Douglas NV,WECC,Multnomah OR
+Elko NV,WECC,Lincoln OR
+Esmeralda NV,WECC,Lincoln OR
+Eureka NV,WECC,Lincoln OR
+Humboldt NV,WECC,Lincoln OR
+Lander NV,WECC,Lincoln OR
+Lincoln NV,WECC,Lincoln OR
+Lyon NV,WECC,Multnomah OR
+Mineral NV,WECC,Spokane WA
+Nye NV,WECC,Spokane WA
+Pershing NV,WECC,Lincoln OR
+Storey NV,WECC,Maricopa AZ
+Washoe NV,WECC,San Luis Obispo CA
+White Pine NV,WECC,Lincoln OR
+Baker OR,WECC,Lincoln OR
+Benton OR,WECC,Spokane WA
+Clackamas OR,WECC,Multnomah OR
+Clatsop OR,WECC,Spokane WA
+Columbia OR,WECC,Lincoln OR
+Coos OR,WECC,Spokane WA
+Crook OR,WECC,Lincoln OR
+Curry OR,WECC,Lincoln OR
+Deschutes OR,WECC,Spokane WA
+Douglas OR,WECC,Spokane WA
+Gilliam OR,WECC,Lincoln OR
+Grant OR,WECC,Lincoln OR
+Harney OR,WECC,Lincoln OR
+Hood River OR,WECC,Spokane WA
+Jackson OR,WECC,Multnomah OR
+Jefferson OR,WECC,Lincoln OR
+Josephine OR,WECC,Spokane WA
+Klamath OR,WECC,Lincoln OR
+Lake OR,WECC,Lincoln OR
+Lane OR,WECC,Lincoln OR
+Lincoln OR,WECC,Lincoln OR
+Linn OR,WECC,Spokane WA
+Malheur OR,WECC,Lincoln OR
+Marion OR,WECC,Multnomah OR
+Morrow OR,WECC,Lincoln OR
+Multnomah OR,WECC,Multnomah OR
+Polk OR,WECC,Spokane WA
+Sherman OR,WECC,Lincoln OR
+Tillamook OR,WECC,Lincoln OR
+Umatilla OR,WECC,Spokane WA
+Union OR,WECC,Lincoln OR
+Wallowa OR,WECC,Lincoln OR
+Wasco OR,WECC,Lincoln OR
+Washington OR,WECC,Spokane WA
+Wheeler OR,WECC,Lincoln OR
+Yamhill OR,WECC,Lincoln OR
+Custer SD,WECC,Spokane WA
+Fall River SD,WECC,Spokane WA
+Lawrence SD,WECC,Spokane WA
+El Paso TX,WECC,Maricopa AZ
+Beaver UT,WECC,Lincoln OR
+Box Elder UT,WECC,Lincoln OR
+Cache UT,WECC,Multnomah OR
+Carbon UT,WECC,Lincoln OR
+Daggett UT,WECC,Multnomah OR
+Davis UT,WECC,Multnomah OR
+Duchesne UT,WECC,Lincoln OR
+Emery UT,WECC,Lincoln OR
+Garfield UT,WECC,Spokane WA
+Grand UT,WECC,Lincoln OR
+Iron UT,WECC,Multnomah OR
+Juab UT,WECC,Lincoln OR
+Kane UT,WECC,Multnomah OR
+Millard UT,WECC,Lincoln OR
+Morgan UT,WECC,Spokane WA
+Piute UT,WECC,Multnomah OR
+Rich UT,WECC,Maricopa AZ
+Salt Lake UT,WECC,San Luis Obispo CA
+San Juan UT,WECC,Lincoln OR
+Sanpete UT,WECC,Spokane WA
+Sevier UT,WECC,Multnomah OR
+Summit UT,WECC,Multnomah OR
+Tooele UT,WECC,Lincoln OR
+Uintah UT,WECC,Spokane WA
+Utah UT,WECC,Multnomah OR
+Wasatch UT,WECC,San Luis Obispo CA
+Washington UT,WECC,Maricopa AZ
+Wayne UT,WECC,Multnomah OR
+Weber UT,WECC,Multnomah OR
+Adams WA,WECC,Lincoln OR
+Asotin WA,WECC,Multnomah OR
+Benton WA,WECC,Spokane WA
+Chelan WA,WECC,Lincoln OR
+Clallam WA,WECC,Lincoln OR
+Clark WA,WECC,Spokane WA
+Columbia WA,WECC,Lincoln OR
+Cowlitz WA,WECC,Lincoln OR
+Douglas WA,WECC,Lincoln OR
+Ferry WA,WECC,Lincoln OR
+Franklin WA,WECC,Lincoln OR
+Garfield WA,WECC,Lincoln OR
+Grant WA,WECC,Lincoln OR
+Grays Harbor WA,WECC,Spokane WA
+Island WA,WECC,Spokane WA
+Jefferson WA,WECC,Lincoln OR
+King WA,WECC,Multnomah OR
+Kitsap WA,WECC,Spokane WA
+Kittitas WA,WECC,Lincoln OR
+Klickitat WA,WECC,Lincoln OR
+Lewis WA,WECC,Lincoln OR
+Lincoln WA,WECC,Lincoln OR
+Mason WA,WECC,Lincoln OR
+Okanogan WA,WECC,Lincoln OR
+Pacific WA,WECC,Spokane WA
+Pend Oreille WA,WECC,Lincoln OR
+Pierce WA,WECC,Spokane WA
+San Juan WA,WECC,Spokane WA
+Skagit WA,WECC,Spokane WA
+Skamania WA,WECC,Spokane WA
+Snohomish WA,WECC,Spokane WA
+Spokane WA,WECC,Spokane WA
+Stevens WA,WECC,Lincoln OR
+Thurston WA,WECC,Spokane WA
+Wahkiakum WA,WECC,Lincoln OR
+Walla Walla WA,WECC,Lincoln OR
+Whatcom WA,WECC,Lincoln OR
+Whitman WA,WECC,Lincoln OR
+Yakima WA,WECC,Lincoln OR
+Albany WY,WECC,Spokane WA
+Big Horn WY,WECC,Lincoln OR
+Campbell WY,WECC,Lincoln OR
+Carbon WY,WECC,Lincoln OR
+Converse WY,WECC,Lincoln OR
+Crook WY,WECC,Lincoln OR
+Fremont WY,WECC,Spokane WA
+Goshen WY,WECC,Lincoln OR
+Hot Springs WY,WECC,Multnomah OR
+Johnson WY,WECC,Spokane WA
+Laramie WY,WECC,Spokane WA
+Lincoln WY,WECC,Lincoln OR
+Natrona WY,WECC,Spokane WA
+Niobrara WY,WECC,Lincoln OR
+Park WY,WECC,Lincoln OR
+Platte WY,WECC,Spokane WA
+Sheridan WY,WECC,Lincoln OR
+Sublette WY,WECC,Lincoln OR
+Sweetwater WY,WECC,Lincoln OR
+Teton WY,WECC,Lincoln OR
+Uinta WY,WECC,Spokane WA
+Washakie WY,WECC,Lincoln OR
+Weston WY,WECC,Lincoln OR

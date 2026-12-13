@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eudoxys US county load and weather archive</title>
+<meta name="description" content="Hourly county weather and electric load data for the contiguous United States, free to download from AWS S3.">
+<style>
+  :root {
+    --text: #1f2328; --muted: #59636e; --line: #d1d9e0; --bg: #ffffff;
+    --panel: #f6f8fa; --accent: #0b5cad; --code: #eff2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --text: #e6edf3; --muted: #9198a1; --line: #3d444d; --bg: #0d1117;
+      --panel: #151b23; --accent: #4493f8; --code: #1c232c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 52rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; margin-bottom: 1.5rem; }
+  h1 { font-size: 1.9rem; line-height: 1.25; margin: 0 0 .5rem; }
+  h2 { font-size: 1.35rem; margin: 2.25rem 0 .75rem; padding-top: .25rem; }
+  h3 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
+  p, ul, ol { margin: 0 0 1rem; }
+  li { margin: .25rem 0; }
+  a { color: var(--accent); }
+  .lead { font-size: 1.1rem; color: var(--muted); margin: 0; }
+  nav { margin: 1rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .95rem; }
+  code { font: .9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--code);
+    padding: .1em .35em; border-radius: 4px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .85rem 1rem;
+    overflow-x: auto; margin: 0 0 1rem; }
+  pre code { background: none; padding: 0; font-size: .875rem; line-height: 1.5; }
+  table { border-collapse: collapse; width: 100%; margin: 0 0 1rem; font-size: .95rem; }
+  th, td { text-align: left; vertical-align: top; padding: .45rem .6rem; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; background: var(--panel); }
+  td code { white-space: nowrap; }
+  .note { background: var(--panel); border-left: 4px solid var(--accent); padding: .75rem 1rem;
+    border-radius: 0 6px 6px 0; margin: 0 0 1rem; }
+  footer { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--line); color: var(--muted);
+    font-size: .9rem; }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Eudoxys US county load and weather archive</h1>
+  <p class="lead">Hourly weather and electric load data for every county of the contiguous United States,
+  in the Western (WECC), Eastern and Texas (ERCOT) interconnections. Free to download, no account needed.</p>
+  <nav>
+    <a href="#contents">Contents</a>
+    <a href="#direct">Direct access</a>
+    <a href="#packages">Eudoxys packages</a>
+    <a href="#formats">File formats</a>
+    <a href="#about">About</a>
+  </nav>
+</header>
+
+<h2 id="contents">Contents</h2>
+
+<p>The archive holds one folder per state and county (3,108 counties in 48 states and DC; Alaska and
+Hawaii are not covered). County names are the US Census names with spaces replaced by underscores,
+e.g., <code>La_Paz</code>.</p>
+
+<table>
+  <thead><tr><th>Object key</th><th>Contents</th><th>Years</th></tr></thead>
+  <tbody>
+    <tr><td><code>weather/ST/COUNTY/W_YYYY.csv.gz</code></td>
+      <td>Hourly weather from the NREL National Solar Radiation Database (NSRDB)</td><td>2018 to last year</td></tr>
+    <tr><td><code>loads/ST/COUNTY/R.csv.gz</code></td>
+      <td>Hourly residential load (NREL ResStock)</td><td>2018</td></tr>
+    <tr><td><code>loads/ST/COUNTY/C.csv.gz</code></td>
+      <td>Hourly commercial load (NREL ComStock)</td><td>2018</td></tr>
+    <tr><td><code>loads/ST/COUNTY/T_elec_1h_sectors.csv.gz</code></td>
+      <td>Hourly residential, commercial, industrial, agricultural and transportation loads, and their total</td><td>2018</td></tr>
+    <tr><td><code>loads/ST/COUNTY/Estimate_YYYY.csv.gz</code></td>
+      <td>Hourly total load estimated from the year's weather (not calibrated to utility sales)</td><td>2018 to last year</td></tr>
+  </tbody>
+</table>
+
+<p><code>ST</code> is the state's two-letter abbreviation. Some WECC counties also have files imported from the
+earlier <a href="https://github.com/eudoxys/wecc">Eudoxys WECC archive</a>, such as
+<code>T_elec_1h_training.csv.gz</code> and <code>Estimate_2018-2022.csv.gz</code>. The whole archive is about
+6.6 GB.</p>
+
+<h2 id="direct">Direct access</h2>
+
+<p>The bucket is <code>s3://eudoxys-archive</code> in the AWS region <code>us-west-2</code>. Every file can be
+read anonymously over HTTPS or with any S3 client.</p>
+
+<h3>In a browser or with curl</h3>
+<pre><code>https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/NV/Clark/W_2020.csv.gz
+
+curl -O https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/NV/Clark/W_2020.csv.gz</code></pre>
+
+<p>To list a folder in a browser, add a prefix to the bucket URL, e.g.,
+<a href="https://eudoxys-archive.s3.us-west-2.amazonaws.com/?list-type=2&amp;prefix=weather/NV/Clark/">?list-type=2&amp;prefix=weather/NV/Clark/</a>
+(an XML listing of up to 1,000 keys).</p>
+
+<h3>With the AWS command line</h3>
+<p>No AWS account is needed; <code>--no-sign-request</code> reads anonymously.</p>
+<pre><code>aws s3 ls --no-sign-request s3://eudoxys-archive/weather/NV/
+aws s3 cp --no-sign-request s3://eudoxys-archive/loads/NV/Clark/R.csv.gz .
+aws s3 sync --no-sign-request s3://eudoxys-archive/weather/RI/ weather/RI/</code></pre>
+
+<h3>In Python with pandas</h3>
+<pre><code>import pandas as pd
+
+url = "https://eudoxys-archive.s3.us-west-2.amazonaws.com/weather/NV/Clark/W_2020.csv.gz"
+weather = pd.read_csv(url, index_col=0, parse_dates=[0])
+print(weather.head())</code></pre>
+
+<h3>In Python with boto3</h3>
+<pre><code>import boto3
+from botocore import UNSIGNED
+from botocore.config import Config
+
+s3 = boto3.client("s3", region_name="us-west-2", config=Config(signature_version=UNSIGNED))
+pages = s3.get_paginator("list_objects_v2").paginate(Bucket="eudoxys-archive", Prefix="loads/TX/Harris/")
+for page in pages:
+    for item in page.get("Contents", []):
+        print(item["Key"], item["Size"])
+s3.download_file("eudoxys-archive", "loads/TX/Harris/R.csv.gz", "R.csv.gz")</code></pre>
+
+<h2 id="packages">Eudoxys packages</h2>
+
+<p>The Eudoxys <a href="https://www.eudoxys.com/weather">weather</a> and
+<a href="https://www.eudoxys.com/loads">loads</a> packages build these files and return them as pandas data
+frames. They keep a local cache through the Eudoxys <a href="https://www.eudoxys.com/cache">cache</a>
+package, which downloads a file from the archive when it is not cached yet, so that it does not have to be
+built again from the original sources.</p>
+
+<h3>Install</h3>
+<p>Install the Eudoxys Package Manager from PyPI, then the packages with it (Python 3.12):</p>
+<pre><code>pip install --upgrade eudoxys
+epm install weather loads</code></pre>
+
+<h3>Weather</h3>
+<pre><code>from weather import Weather
+
+data = Weather("NV", "Clark", 2020)  # hourly, UTC, one row per hour of 2020
+print(data[["temperature_degF", "global_Wpms"]].describe())</code></pre>
+<p>From the command line: <code>weather print -S NV -C Clark -Y 2020 -o clark.csv</code>. Weather that is not
+in the archive is downloaded from NSRDB, which needs a free NSRDB API key (<code>weather register</code>).</p>
+
+<h3>Loads</h3>
+<pre><code>from loads import Residential, Commercial, Total
+
+residential = Residential("TX", "Harris")  # 2018 residential load by end use, MW
+total = Total("TX", "Harris")              # 2018 load by sector and elec_total_MW
+print(total["elec_total_MW"].max())</code></pre>
+<p>From the command line: <code>loads print -S TX -C Harris</code> or <code>loads plot -S CA -C Alameda</code>.
+Load estimates for other years come from <code>loads.estimator.Estimator</code>, which uses the county's
+weather for that year; the archived <code>Estimate_YYYY.csv.gz</code> files are its results.</p>
+
+<div class="note">The <code>cache</code> package reads this archive once its update for the S3 archive is
+released; until then, files that are not in the local cache are built from their original sources, which can
+take minutes per county for loads. Downloading the files directly (above) works now.</div>
+
+<h2 id="formats">File formats</h2>
+
+<p>Every file is a gzipped CSV with one row per hour of its year (8,760 rows, or 8,784 in a leap year).
+The first column, <code>timestamp</code>, is the hour beginning in UTC, e.g.,
+<code>2020-01-01 00:00:00+00:00</code>.</p>
+
+<table>
+  <thead><tr><th>Column</th><th>Unit</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>temperature_degF</code></td><td>°F</td><td>Dry-bulb air temperature</td></tr>
+    <tr><td><code>humidity_pc</code></td><td>%</td><td>Relative humidity</td></tr>
+    <tr><td><code>global_Wpms</code></td><td>W/m²</td><td>Global horizontal irradiance</td></tr>
+    <tr><td><code>direct_Wpms</code></td><td>W/m²</td><td>Direct normal irradiance</td></tr>
+    <tr><td><code>diffuse_Wpms</code></td><td>W/m²</td><td>Diffuse horizontal irradiance</td></tr>
+    <tr><td><code>elec_total_MW</code></td><td>MW</td><td>Total electric load (positive is consumption)</td></tr>
+    <tr><td><code>elec_<em>sector</em>_MW</code></td><td>MW</td><td>Electric load of a sector (<code>T_elec_1h_sectors</code>)
+      or end use (<code>R</code>, <code>C</code>)</td></tr>
+  </tbody>
+</table>
+
+<p>A county with no buildings of a sector in the NREL stock models (e.g., no ResStock homes in Loving TX)
+has every value of that sector's file missing.</p>
+
+<h2 id="about">About</h2>
+
+<ul>
+  <li>Source code, issues and the full description of the files:
+    <a href="https://github.com/eudoxys/archive">github.com/eudoxys/archive</a>
+    and <a href="https://www.eudoxys.com/archive">www.eudoxys.com/archive</a>.</li>
+  <li>Updated monthly with the weather of the last complete year, once NSRDB publishes it.</li>
+  <li>Load estimates are modeled, not measured, and are not calibrated to utility sales.</li>
+  <li>Hosted by the AWS Open Data Sponsorship Program.</li>
+</ul>
+
+<h3>Citation</h3>
+<p>Chassin, David P., "US load and weather data archive for Eudoxys packages" (2026).
+URL: https://www.eudoxys.com/archive.</p>
+
+<footer>
+  © 2026 Eudoxys Sciences LLC.
+  This work was authored in part for the U.S. Department of Energy (DOE) by the National Laboratory of the
+  Rockies under Contract No. DE-AC36-08GO28308 and by Lawrence Livermore National Laboratory under Contract
+  DE-AC52-07NA27344.
+</footer>
+
+</main>
+</body>
+</html>
