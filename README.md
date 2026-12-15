@@ -28,7 +28,9 @@ operation of the bucket.
 > `aws s3 sync --no-sign-request s3://eudoxys-archive/weather/RI/ weather/RI/`.
 > Syncing the whole archive downloads about 6.6 GB.
 
-See [AWS Open Data Handbook](https://assets.opendata.aws/aws-onboarding-handbook-for-data-providers-en-US.pdf) for details.
+See [Eudoxys Archive](https://eudoxys-archive.s3.us-west-2.amazonaws.com/index.html) for details about using the dataset.
+
+See [AWS Open Data Handbook](https://assets.opendata.aws/aws-onboarding-handbook-for-data-providers-en-US.pdf) for details on the deployment of the dataset. 
 
 # Documentation
 
