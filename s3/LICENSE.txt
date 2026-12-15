@@ -1,0 +1,34 @@
+Eudoxys US County Load and Weather Archive (s3://eudoxys-archive)
+Copyright (c) 2026 Eudoxys Sciences LLC
+
+The data in this bucket are licensed under the Creative Commons Attribution
+4.0 International License (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/legalcode
+
+You may share and adapt the data for any purpose, including commercially,
+provided you give appropriate credit, provide a link to the license, and
+indicate if changes were made. Cite the data as:
+
+  Chassin, David P., "US load and weather data archive for Eudoxys packages"
+  (2026). Eudoxys Sciences LLC. https://www.eudoxys.com/archive
+
+The data are derived from the following sources, which also require
+attribution:
+
+  - NREL National Solar Radiation Database (NSRDB), https://nsrdb.nrel.gov/,
+    CC BY 3.0 US. Sengupta, M., Y. Xie, A. Lopez, A. Habte, G. Maclaurin,
+    and J. Shelby (2018). "The National Solar Radiation Data Base (NSRDB)."
+    Renewable and Sustainable Energy Reviews 89: 51-60.
+  - NREL End-Use Load Profiles for the U.S. Building Stock (ResStock and
+    ComStock, AMY 2018), Open Energy Data Initiative,
+    https://registry.opendata.aws/nrel-pds-building-stock/, CC BY 4.0.
+  - McMillan, C., and V. Narwade (2018). "United States County-Level
+    Industrial Energy Use." NREL Data Catalog.
+    https://doi.org/10.7799/1481899, CC BY 4.0.
+
+The data are provided "as is", without warranty of any kind. Load data are
+modeled, not measured. Full documentation:
+https://github.com/eudoxys/archive/blob/main/opendata/DATASET.md
+
+The code that builds the data (https://github.com/eudoxys/archive) is
+licensed separately under the MIT License.

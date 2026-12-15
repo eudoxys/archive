@@ -28,6 +28,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 - Change bucket access: `archive/storage.py`, tested by `archive/_test/test_storage.py` with moto (`bucket` fixture in `archive/_test/conftest.py`); setup in `archive/README.md`
 - Change GitHub access (reads of `eudoxys/wecc`): `archive/github.py`, tested by `archive/_test/test_github.py` with the fake API in `archive/_test/conftest.py`
 - Add a CLI option: `archive/cli.py`, `archive/__init__.py` Syntax section
+- AWS Open Data onboarding (registry entry, documentation, tutorial, terms, account): `opendata/README.md`
 - Release: `pyproject.toml` version; see the eudoxys-package skill checklist
 
 ## Package
@@ -40,6 +41,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 | `archive/storage.py` | S3 client `Bucket` of the archive data (anonymous reads, credentialed writes, no deletes) | tested by `_test/test_storage.py` (moto) |
 | `archive/README.md` | bucket setup and operation: Open Data application, bucket and IAM policies, credentials for the CLI and CI | |
 | `s3/index.html` | landing page of the bucket (`index.html` at the bucket root): contents, direct access, `weather` and `loads` usage | published by hand, see `archive/README.md` section 5.5 |
+| `s3/LICENSE.txt` | data license (CC BY 4.0) and source attributions, at the bucket root next to `index.html` | published by hand, see `opendata/README.md` |
 | `archive/regions.py` | interconnections, states, counties (`fips` `SYSTEM`) | tested by `_test/test_regions.py` |
 | `archive/weather.py` | build county weather files (`archive weather ST YEAR`) | from `eudoxys/wecc` `wecc/weather.py`; tested by `_test/test_weather.py`; needs NSRDB credentials to download |
 | `archive/loads.py` | build county load files (`archive loads ST YEAR`) via `loads` | from `eudoxys/wecc` `wecc/loads.py`; tested by `_test/test_loads.py`; reads `clusters.csv`, `clusters_harmonics.csv` |
@@ -49,6 +51,15 @@ Update this file in the same PR that adds, moves, or deletes a file.
 | `archive/clusters.csv` | county → medoid (`county_st,interconnection,medoid`) | curated; WECC rows from `eudoxys/wecc` `wecc/clusters.csv`; EAST/ERCOT rows from `archive clusters` |
 | `archive/clusters_harmonics.csv` | TSGAM `[yearly,weekly,daily]` harmonics of each medoid | curated; copy of `eudoxys/wecc` `wecc/clusters_harmonics.csv` |
 | `archive/.gitignore` | generated-output ignores | |
+
+## AWS Open Data release
+
+| Path | Purpose | Notes |
+|---|---|---|
+| `opendata/README.md` | onboarding handbook sections 2–4: what each file is for, release checklist, draft emails and registry pull request text | |
+| `opendata/DATASET.md` | dataset documentation: organization, data dictionary, coverage, limitations, license and attribution | `Documentation` link of the registry entry |
+| `opendata/eudoxys-archive.yaml` | Registry of Open Data entry | copied to `awslabs/open-data-registry` `datasets/` by pull request |
+| `opendata/get-to-know-a-dataset.ipynb` | "Get To Know A Dataset" tutorial from AWS's template | committed with outputs cleared; reads the bucket anonymously |
 
 ## Tests and validation
 
