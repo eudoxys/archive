@@ -15,7 +15,7 @@ indicate if changes were made. Cite the data as:
 The data are derived from the following sources, which also require
 attribution:
 
-  - NLR National Solar Radiation Database (NSRDB), https://nsrdb.nrel.gov/,
+  - NLR National Solar Radiation Database (NSRDB), https://nsrdb.nlr.gov/,
     CC BY 3.0 US. Sengupta, M., Y. Xie, A. Lopez, A. Habte, G. Maclaurin,
     and J. Shelby (2018). "The National Solar Radiation Data Base (NSRDB)."
     Renewable and Sustainable Energy Reviews 89: 51-60.
