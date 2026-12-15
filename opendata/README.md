@@ -28,8 +28,8 @@ quarters.
 
 ### Section 2: documentation, tutorial, registry entry
 
-- [ ] Merge this folder into `main` so the GitHub URLs in the YAML resolve.
-- [ ] Publish the landing page and license to the bucket root
+- [x] Merge this folder into `main` so the GitHub URLs in the YAML resolve.
+- [x] Publish the landing page and license to the bucket root
       (`archive/README.md` section 5.5):
       ```bash
       aws s3 cp s3/index.html s3://eudoxys-archive/index.html \
@@ -37,19 +37,19 @@ quarters.
       aws s3 cp s3/LICENSE.txt s3://eudoxys-archive/LICENSE.txt \
           --content-type "text/plain; charset=utf-8" --cache-control "max-age=3600"
       ```
-- [ ] Open a **draft** pull request to `awslabs/open-data-registry` that adds
+- [x] Open a **draft** pull request to `awslabs/open-data-registry` that adds
       `datasets/eudoxys-archive.yaml` (a copy of `eudoxys-archive.yaml`). The
       file name sets the registry URL,
       `https://registry.opendata.aws/eudoxys-archive/`. Pull request text: see
       [Drafts](#drafts) below.
-- [ ] Email the Eudoxys logo (wider than 160 px; PNG or SVG) to
+- [x] Email the Eudoxys logo (wider than 160 px; PNG or SVG) to
       opendata@amazon.com with the confirmation email below.
-- [ ] Email opendata@amazon.com: intent to proceed and links to the three
+- [x] Email opendata@amazon.com: intent to proceed and links to the three
       drafts (see [Drafts](#drafts)).
 
 ### Section 3: terms and conditions
 
-- [ ] An authorized representative of Eudoxys Sciences LLC reads the
+- [x] An authorized representative of Eudoxys Sciences LLC reads the
       [Terms and Conditions](https://aws.amazon.com/opendata/open-data-sponsorship-program/terms/)
       and accepts them with the agreement form at
       <https://pages.awscloud.com/open-data-sponsorship-program.html>.
