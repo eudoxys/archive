@@ -71,8 +71,6 @@ quarters.
 - [ ] Wait for written confirmation of the link from opendata@amazon.com.
       Never leave that organization: the account owner would then pay the
       charges.
-- [ ] Optional: ask opendata@amazon.com for invoicing instead of the credit
-      card.
 - [ ] Use only Amazon S3 in the account unless the Open Data team allows
       another service; set up the writer policy, SSO and the GitHub OIDC
       role as in `archive/README.md` sections 2.4, 3 and 4.
