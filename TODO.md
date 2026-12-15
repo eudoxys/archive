@@ -7,8 +7,10 @@
 
 # Bucket (archive/README.md)
 
-- [ ] Choose the data license (e.g., CC BY 4.0)
-- [ ] Apply to the AWS Open Data Sponsorship Program; write the Registry of Open Data YAML and tutorial notebook
+- [x] Choose the data license: CC BY 4.0 (`s3/LICENSE.txt`, `opendata/DATASET.md`)
+- [x] Apply to the AWS Open Data Sponsorship Program
+- [x] Write the Registry of Open Data YAML, dataset documentation and tutorial notebook (`opendata/`)
+- [ ] Onboarding handbook sections 2–4: registry draft pull request, logo and drafts email, terms, dedicated account (`opendata/README.md` checklist)
 - [ ] Create the dedicated AWS account and the bucket (versioning, lifecycle, public read policy)
 - [ ] Writer policy, maintainer SSO permission set, GitHub OIDC role
 - [ ] First release (`YEAR.MONTH.0`)

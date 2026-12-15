@@ -26,6 +26,11 @@ workflows).
 
 ## 1. Apply to the Open Data Sponsorship Program
 
+The application is done. The documents of the onboarding handbook's
+sections 2 to 4 (registry entry, dataset documentation, tutorial notebook,
+data license) and the checklist of the remaining steps (terms, dedicated
+account) are in [`opendata/`](../opendata/README.md).
+
 1. Read the program's [Terms and
    Conditions](https://aws.amazon.com/opendata/open-data-sponsorship-program/terms)
    and [FAQ](https://aws.amazon.com/opendata/faqs/). An authorized
