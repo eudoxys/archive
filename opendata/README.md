@@ -57,14 +57,14 @@ quarters.
 
 ### Section 4: dedicated AWS account
 
-- [ ] Create a new AWS account used only for this dataset (billing details
+- [x] Create a new AWS account used only for this dataset (billing details
       are still required), not part of another AWS Organization. If the
       existing `eudoxys-archive` bucket is in another account, either
       have that account linked if it holds nothing else, or recreate the
       bucket in the new account (`archive/README.md` section 2) and copy the
       objects; a bucket name can only be reused after the old bucket is
       deleted, so plan that step with the Open Data team.
-- [ ] Email the 12-digit account number and the account's root email to
+- [x] Email the 12-digit account number and the account's root email to
       opendata@amazon.com (draft below).
 - [ ] Accept the invitation to the Open Data billing organization within
       its few days of validity (AWS Organizations console, Invitations).
