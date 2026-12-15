@@ -4,7 +4,7 @@
 
 US load and weather data archive for Eudoxys packages
 
-`eudoxys/archive` maintains hourly county weather (NSRDB) and load data
+[Eudoxys Archive](https://eudoxys-archive.s3.us-west-2.amazonaws.com/index.html) maintains hourly county weather (NSRDB) and load data
 (2018 reference loads and yearly load estimates from the Eudoxys `loads`
 package) for every county of the contiguous United States, in the WECC,
 Eastern, and ERCOT interconnections, where the Eudoxys `cache` package can
@@ -27,8 +27,6 @@ operation of the bucket.
 > or S3 client, e.g.,
 > `aws s3 sync --no-sign-request s3://eudoxys-archive/weather/RI/ weather/RI/`.
 > Syncing the whole archive downloads about 6.6 GB.
-
-See [Eudoxys Archive](https://eudoxys-archive.s3.us-west-2.amazonaws.com/index.html) for details about using the dataset.
 
 See [AWS Open Data Handbook](https://assets.opendata.aws/aws-onboarding-handbook-for-data-providers-en-US.pdf) for details on the deployment of the dataset. 
 
