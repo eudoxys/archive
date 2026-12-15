@@ -15,11 +15,11 @@ indicate if changes were made. Cite the data as:
 The data are derived from the following sources, which also require
 attribution:
 
-  - NREL National Solar Radiation Database (NSRDB), https://nsrdb.nrel.gov/,
+  - NLR National Solar Radiation Database (NSRDB), https://nsrdb.nrel.gov/,
     CC BY 3.0 US. Sengupta, M., Y. Xie, A. Lopez, A. Habte, G. Maclaurin,
     and J. Shelby (2018). "The National Solar Radiation Data Base (NSRDB)."
     Renewable and Sustainable Energy Reviews 89: 51-60.
-  - NREL End-Use Load Profiles for the U.S. Building Stock (ResStock and
+  - NLR End-Use Load Profiles for the U.S. Building Stock (ResStock and
     ComStock, AMY 2018), Open Energy Data Initiative,
     https://registry.opendata.aws/nrel-pds-building-stock/, CC BY 4.0.
   - McMillan, C., and V. Narwade (2018). "United States County-Level
