@@ -52,7 +52,11 @@ loads/ST/COUNTY/Estimate_YYYY.csv.gz         estimated total load of a year
   five years of estimates). They follow the same conventions.
 
 Object metadata `x-amz-meta-archive-message` records the update that wrote
-each object (e.g., `Update weather NV 2025`). Bucket versioning keeps
+each object (e.g., `Update weather NV 2025`). Every new or changed object
+is announced on the SNS topic
+`arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created`, to
+which an Amazon SQS queue or AWS Lambda function can subscribe to pick up
+the monthly updates automatically. Bucket versioning keeps
 overwritten versions for 90 days.
 
 ## File format

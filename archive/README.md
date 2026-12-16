@@ -142,6 +142,59 @@ no deletes and no changes to the bucket's settings:
 aws iam create-policy --policy-name archive-writer --policy-document file://archive-writer.json
 ```
 
+### 2.5 Notify subscribers of new files
+
+An SNS topic receives an event for every object written to the bucket, so
+users can subscribe (Amazon SQS or AWS Lambda) and pick up new files of the
+monthly updates automatically. Its ARN is the second resource of the
+registry entry (`opendata/eudoxys-archive.yaml`). This follows AWS's
+[guidance](https://github.com/aws-samples/aws-opendata-samples/blob/main/guidances/adding-sns-topic-to-roda.md);
+if AWS's onboarding already created a topic (CloudFormation stack
+`pds-buckets`, output `SNSTopic`, or an event notification in the bucket's
+properties), use that topic's ARN instead of creating one.
+
+Create the topic, allow the bucket to publish to it and anyone to subscribe
+with SQS or Lambda (replace `ACCOUNT_ID` with the dataset account's 12-digit
+ID), then send the bucket's object-created events to it:
+
+```bash
+aws sns create-topic --region us-west-2 --name eudoxys-archive-object_created
+TOPIC=arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created
+aws sns set-topic-attributes --region us-west-2 --topic-arn $TOPIC \
+  --attribute-name Policy --attribute-value '{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Sid": "AllowS3BucketToPublish", "Effect": "Allow",
+     "Principal": {"Service": "s3.amazonaws.com"},
+     "Action": "sns:Publish",
+     "Resource": "arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created",
+     "Condition": {"StringEquals": {"aws:SourceAccount": "ACCOUNT_ID"},
+                   "ArnLike": {"aws:SourceArn": "arn:aws:s3:::eudoxys-archive"}}},
+    {"Sid": "AllowOnlySQSLambdaSubscriptions", "Effect": "Allow",
+     "Principal": {"AWS": "*"},
+     "Action": ["sns:Subscribe", "sns:Receive"],
+     "Resource": "arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created",
+     "Condition": {"StringEquals": {"SNS:Protocol": ["sqs", "lambda"]}}}
+  ]
+}'
+aws s3api put-bucket-notification-configuration --bucket eudoxys-archive \
+  --notification-configuration '{"TopicConfigurations": [{
+    "Id": "ObjectCreatedNotification",
+    "TopicArn": "arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created",
+    "Events": ["s3:ObjectCreated:*"]}]}'
+```
+
+`put-bucket-notification-configuration` replaces the bucket's whole
+notification configuration; check it first with
+`aws s3api get-bucket-notification-configuration --bucket eudoxys-archive`.
+To test, subscribe an SQS queue of another account to the topic and upload
+a file (`archive upload -s RI`): the queue receives one message per object.
+Re-uploading a file whose contents did not change sends nothing, because
+`archive` skips it.
+
+Then replace `ACCOUNT_ID` in the registry entry (`opendata/eudoxys-archive.yaml`
+and the `awslabs/open-data-registry` pull request).
+
 ## 3. Credentials for the `archive` command
 
 Reading needs nothing. Writing needs AWS credentials allowed by the
