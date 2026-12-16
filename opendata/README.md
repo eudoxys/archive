@@ -73,9 +73,7 @@ quarters.
       charges.
 - [ ] Create the SNS object-created topic `eudoxys-archive-object_created`
       and the bucket's event notification (`archive/README.md` section 2.5,
-      AWS's own guidance for program datasets), then replace `ACCOUNT_ID`
-      in the topic ARN of `eudoxys-archive.yaml`, `DATASET.md` and the
-      registry pull request.
+      AWS's own guidance for program datasets) in account `065383236484`.
 - [ ] Use only Amazon S3 (and the SNS topic above) in the account unless the Open Data team allows
       another service; set up the writer policy, SSO and the GitHub OIDC
       role as in `archive/README.md` sections 2.4, 3 and 4.

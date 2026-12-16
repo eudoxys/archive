@@ -154,12 +154,11 @@ if AWS's onboarding already created a topic (CloudFormation stack
 properties), use that topic's ARN instead of creating one.
 
 Create the topic, allow the bucket to publish to it and anyone to subscribe
-with SQS or Lambda (replace `ACCOUNT_ID` with the dataset account's 12-digit
-ID), then send the bucket's object-created events to it:
+with SQS or Lambda (the dataset account is `065383236484`), then send the bucket's object-created events to it:
 
 ```bash
 aws sns create-topic --region us-west-2 --name eudoxys-archive-object_created
-TOPIC=arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created
+TOPIC=arn:aws:sns:us-west-2:065383236484:eudoxys-archive-object_created
 aws sns set-topic-attributes --region us-west-2 --topic-arn $TOPIC \
   --attribute-name Policy --attribute-value '{
   "Version": "2012-10-17",
@@ -167,20 +166,20 @@ aws sns set-topic-attributes --region us-west-2 --topic-arn $TOPIC \
     {"Sid": "AllowS3BucketToPublish", "Effect": "Allow",
      "Principal": {"Service": "s3.amazonaws.com"},
      "Action": "sns:Publish",
-     "Resource": "arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created",
-     "Condition": {"StringEquals": {"aws:SourceAccount": "ACCOUNT_ID"},
+     "Resource": "arn:aws:sns:us-west-2:065383236484:eudoxys-archive-object_created",
+     "Condition": {"StringEquals": {"aws:SourceAccount": "065383236484"},
                    "ArnLike": {"aws:SourceArn": "arn:aws:s3:::eudoxys-archive"}}},
     {"Sid": "AllowOnlySQSLambdaSubscriptions", "Effect": "Allow",
      "Principal": {"AWS": "*"},
      "Action": ["sns:Subscribe", "sns:Receive"],
-     "Resource": "arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created",
+     "Resource": "arn:aws:sns:us-west-2:065383236484:eudoxys-archive-object_created",
      "Condition": {"StringEquals": {"SNS:Protocol": ["sqs", "lambda"]}}}
   ]
 }'
 aws s3api put-bucket-notification-configuration --bucket eudoxys-archive \
   --notification-configuration '{"TopicConfigurations": [{
     "Id": "ObjectCreatedNotification",
-    "TopicArn": "arn:aws:sns:us-west-2:ACCOUNT_ID:eudoxys-archive-object_created",
+    "TopicArn": "arn:aws:sns:us-west-2:065383236484:eudoxys-archive-object_created",
     "Events": ["s3:ObjectCreated:*"]}]}'
 ```
 
@@ -192,7 +191,7 @@ a file (`archive upload -s RI`): the queue receives one message per object.
 Re-uploading a file whose contents did not change sends nothing, because
 `archive` skips it.
 
-Then replace `ACCOUNT_ID` in the registry entry (`opendata/eudoxys-archive.yaml`
+The topic's ARN is in the registry entry (`opendata/eudoxys-archive.yaml`
 and the `awslabs/open-data-registry` pull request).
 
 ## 3. Credentials for the `archive` command
@@ -267,7 +266,7 @@ OIDC, so no AWS key is stored in GitHub.
    ```
 
 2. Create a role `archive-update` with the `archive-writer` policy and
-   this trust policy (replace `ACCOUNT`), which lets only workflows of
+   this trust policy, which lets only workflows of
    `eudoxys/archive` on `main` assume it:
 
    ```json
@@ -275,7 +274,7 @@ OIDC, so no AWS key is stored in GitHub.
      "Version": "2012-10-17",
      "Statement": [{
        "Effect": "Allow",
-       "Principal": {"Federated": "arn:aws:iam::ACCOUNT:oidc-provider/token.actions.githubusercontent.com"},
+       "Principal": {"Federated": "arn:aws:iam::065383236484:oidc-provider/token.actions.githubusercontent.com"},
        "Action": "sts:AssumeRoleWithWebIdentity",
        "Condition": {
          "StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com"},
@@ -286,7 +285,7 @@ OIDC, so no AWS key is stored in GitHub.
    ```
 
 3. In the repository settings (Secrets and variables, Actions), add:
-   - secret `AWS_ROLE_ARN`: `arn:aws:iam::ACCOUNT:role/archive-update`;
+   - secret `AWS_ROLE_ARN`: `arn:aws:iam::065383236484:role/archive-update`;
    - secret `NSRDB_CREDENTIALS`: the contents of
      `~/.nsrdb/credentials.json`;
    - variables `ARCHIVE_BUCKET` and `ARCHIVE_REGION`, only if they differ
