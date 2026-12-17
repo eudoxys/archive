@@ -66,7 +66,7 @@ quarters.
       deleted, so plan that step with the Open Data team.
 - [x] Email the 12-digit account number and the account's root email to
       opendata@amazon.com (draft below).
-- [ ] Accept the invitation to the Open Data billing organization within
+- [x] Accept the invitation to the Open Data billing organization within
       its few days of validity (AWS Organizations console, Invitations).
 - [ ] Wait for written confirmation of the link from opendata@amazon.com.
       Never leave that organization: the account owner would then pay the
