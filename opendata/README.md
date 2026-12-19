@@ -68,7 +68,7 @@ quarters.
       opendata@amazon.com (draft below).
 - [x] Accept the invitation to the Open Data billing organization within
       its few days of validity (AWS Organizations console, Invitations).
-- [ ] Wait for written confirmation of the link from opendata@amazon.com.
+- [x] Wait for written confirmation of the link from opendata@amazon.com.
       Never leave that organization: the account owner would then pay the
       charges.
 - [ ] Create the SNS object-created topic `eudoxys-archive-object_created`
