@@ -1,6 +1,7 @@
 """Command line interface
 
-See `archive` for the command syntax.
+See `archive` for the command syntax. `archive --help` lists every command
+with all its options, and `archive COMMAND --help` those of one command.
 
 Examples
 --------
@@ -159,6 +160,35 @@ def _build(parser:argparse.ArgumentParser,kind:str):
     parser.add_argument("-f","--folder",
         help=f"local {kind} folder (default archive/{kind}/ of the working copy)")
 
+class _MainParser(argparse.ArgumentParser):
+    """@private Main parser, whose help also lists the arguments and options
+    of every command (those that every command accepts are listed once)"""
+
+    def format_help(self) -> str:
+        """Format the help of the main parser and of its commands"""
+        # pylint: disable=protected-access
+        common = {x for action in self._actions for x in action.option_strings}
+        commands = next(x for x in self._actions if isinstance(x,argparse._SubParsersAction))
+        epilog,self.epilog = self.epilog,None
+        try:
+            text = [super().format_help()]
+        finally:
+            self.epilog = epilog
+        text.append("options of each command (besides the options above, which every command "
+            "accepts except --version):\n")
+        for sub in commands.choices.values():
+            actions = [x for x in sub._actions if not common.intersection(x.option_strings)]
+            formatter = sub._get_formatter()
+            formatter.add_usage(None,actions,[],prefix="")
+            formatter.start_section(None)
+            formatter.add_arguments(actions)
+            formatter.end_section()
+            text.append(formatter.format_help())
+        formatter = self._get_formatter()
+        formatter.add_text(epilog)
+        text.append(formatter.format_help())
+        return "\n".join(text)
+
 def parser() -> argparse.ArgumentParser:
     """Get the command line parser
 
@@ -168,12 +198,13 @@ def parser() -> argparse.ArgumentParser:
       - `argparse.ArgumentParser`: the parser of `main()`
     """
     common = _common()
-    main_parser = argparse.ArgumentParser(prog="archive",parents=[common],
+    main_parser = _MainParser(prog="archive",parents=[common],
         description="Create, maintain, and update the Eudoxys US load and weather archive",
         epilog="See https://www.eudoxys.com/archive for full documentation.")
     main_parser.add_argument("--version",action="version",
         version=f"%(prog)s {sys.modules[__package__].__version__}")
-    commands = main_parser.add_subparsers(dest="command",required=True,metavar="COMMAND")
+    commands = main_parser.add_subparsers(dest="command",required=True,metavar="COMMAND",
+        parser_class=argparse.ArgumentParser)
 
     sub = commands.add_parser("states",parents=[common],help="list the states in the archive",
         description="List the states (and their counties) of an interconnection")

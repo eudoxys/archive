@@ -17,6 +17,29 @@ def test_info_options(option,capsys):
     assert err.value.code == 0
     assert capsys.readouterr().out
 
+def test_help_lists_all_options(capsys):
+    """`archive --help` and the package docs list every option of every command"""
+    import re # pylint: disable=import-outside-toplevel
+    from archive.cli import parser # pylint: disable=import-outside-toplevel
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    text = capsys.readouterr().out
+    main_parser = parser()
+    commands = main_parser._subparsers._group_actions[0].choices # pylint: disable=protected-access
+    names = "|".join(commands)
+    sections = dict(re.findall(rf"^archive ({names})\b(.*?)(?=^archive (?:{names})\b|\Z)",
+        text,re.M|re.S))
+    assert list(sections) == list(commands)
+    common = set(main_parser._option_string_actions) # pylint: disable=protected-access
+    listed = lambda option,where: re.search(rf"(?<![\w-]){option}(?![\w-])",where)
+    for name,sub in commands.items():
+        for action in sub._actions: # pylint: disable=protected-access
+            for option in action.option_strings:
+                assert listed(option,text if option in common else sections[name]), (name,option)
+                assert listed(option,archive.__doc__), (name,option)
+            if not action.option_strings:
+                assert action.dest in sections[name], (name,action.dest)
+
 def test_bad_command():
     """An unknown command exits with a nonzero code"""
     with pytest.raises(SystemExit) as err:
