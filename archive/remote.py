@@ -387,15 +387,18 @@ def update( # pylint: disable=too-many-arguments,too-many-locals,too-many-branch
 
       - `folder`: local work folder (default a temporary folder)
 
-      - `dry_run`: report what is missing without building or uploading
+      - `dry_run`: report what is missing and what would be built, without
+        building or uploading
 
     Returns
     -------
 
       - `pandas.DataFrame`: one row per state, kind and year with the
-        columns `state`, `kind`, `year`, `missing`, `built`, `failed`,
-        `uploaded`, and `errors` (one `ST COUNTY YEAR KIND: message` per
-        county that failed to build)
+        columns `state`, `kind`, `year`, `missing` (files not in the
+        bucket), `to_build` (files selected to build: the missing ones, or
+        all required files with `refresh`), `built` and `failed` (counties),
+        `uploaded` (files), and `errors` (one `ST COUNTY YEAR KIND: message`
+        per county that failed to build)
 
     Counties are built one at a time, and each county's files are uploaded
     as soon as they are built, so an interrupted update keeps the counties
@@ -413,12 +416,12 @@ def update( # pylint: disable=too-many-arguments,too-many-locals,too-many-branch
             data = status(states=[state],years=years,kinds=kinds,bucket=bucket)
             for (kind,year),group in data.groupby(["kind","year"]):
                 missing = int((~group.exists).sum())
+                # only the counties with a missing file (all with refresh)
+                todo = group if refresh else group[~group.exists]
                 built = failed = uploaded = 0
                 errors = []
-                if (missing or refresh) and not dry_run:
-                    # only the counties with a missing file (all with refresh), one at a
-                    # time, each uploaded as soon as it is built
-                    todo = group if refresh else group[~group.exists]
+                if len(todo) and not dry_run:
+                    # one county at a time, each uploaded as soon as it is built
                     counties = list(dict.fromkeys(todo.county))
                     _logger.info(f"{state} {kind} {int(year)}: building {missing} missing files"
                         + (" (refreshing all)" if refresh else "") + f" of {len(counties)} counties")
@@ -443,10 +446,10 @@ def update( # pylint: disable=too-many-arguments,too-many-locals,too-many-branch
                             uploaded += done
                         _logger.info(f"[{n}/{len(counties)}] {state} {county} {int(year)} {kind} "
                             f"{row.status}, {done} files uploaded")
-                rows.append([state,kind,int(year),missing,built,failed,uploaded,errors])
-                _logger.info(f"{state} {kind} {year}: {missing} missing, {built} built, "
+                rows.append([state,kind,int(year),missing,len(todo),built,failed,uploaded,errors])
+                _logger.info(f"{state} {kind} {year}: {missing} missing, {len(todo)} to build, {built} built, "
                     f"{failed} failed, {uploaded} uploaded")
-    return pd.DataFrame(rows,columns=["state","kind","year","missing","built","failed","uploaded","errors"])
+    return pd.DataFrame(rows,columns=["state","kind","year","missing","to_build","built","failed","uploaded","errors"])
 
 CACHE_FILES = {
     "weather": r"W_(?P<year>\d{4})\.csv\.gz",

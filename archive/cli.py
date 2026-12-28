@@ -244,7 +244,7 @@ def parser() -> argparse.ArgumentParser:
     _bucket(sub)
     sub.add_argument("-r","--refresh",action="store_true",help="rebuild and upload every selected file")
     sub.add_argument("-f","--folder",help="local work folder (default a temporary folder)")
-    sub.add_argument("-n","--dry-run",action="store_true",help="report what is missing only")
+    sub.add_argument("-n","--dry-run",action="store_true",help="report the files missing and the files to build only")
 
     sub = commands.add_parser("get",parents=[common],help="download one archived file",
         description="Download one archived file from the archive bucket (no credentials needed)")
