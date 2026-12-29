@@ -125,6 +125,8 @@ complete year. Seed the WECC states from `eudoxys/wecc` with
 
 ## Command line
 
+    archive --help             # every command with all its options
+    archive update --help      # the options of one command
     archive states -i ERCOT
     archive status -s NV -y 2020 -k weather
     archive get weather/NV/Clark/W_2020.csv.gz

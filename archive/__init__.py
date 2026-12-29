@@ -76,8 +76,10 @@ Optional arguments
   - `-B|--bucket BUCKET`: archive S3 bucket (default `ARCHIVE_BUCKET`,
     else `eudoxys-archive`; region `ARCHIVE_REGION`, else `us-west-2`)
 
-  - `-C|--cachedir CACHEDIR`: `cache` folder `upload` reads (default the
-    `cache` package folder)
+  - `-C|--cachedir CACHEDIR`: `cache` folder `upload` reads and `fix`
+    repairs (default the `cache` package folder)
+
+  - `-c|--counties`: `states` lists the counties too
 
   - `-d|--debug`: show the traceback of an exception (and log the traceback
     of each county that fails to build) with debug logging, including every
@@ -88,17 +90,40 @@ Optional arguments
   - `-f|--folder FOLDER`: local data folder (default the `archive/` folder
     of the working copy; `update` uses a temporary folder)
 
-  - `-h|--help`: show this help message and exit
+  - `-h|--help`: show the help message and exit; `archive --help` lists
+    every command with all its options, `archive COMMAND --help` those of
+    one command
 
   - `-i|--interconnection IC`: `WECC`, `EAST` (`EASTERN`), or `ERCOT`
     (`TEXAS`)
 
+  - `-K|--clusters K`: number of clusters `clusters` makes (default 6)
+
   - `-k|--kind KIND`: `weather`, `loads`, or the list `weather,loads`
     (repeatable)
 
+  - `-m|--message MESSAGE`: description `push` stores with the objects
+    (default `Update KIND ST`)
+
+  - `-m|--missing`: `status` lists the missing files
+
   - `-n|--dry-run`: report what would be done without building or uploading
 
-  - `-r|--refresh`: rebuild files that already exist
+  - `--no-package-files`: `import` skips the package-wide `loads` files
+
+  - `-o|--output FILE`: file `get` writes (default the file name); for
+    `clusters` (`--output` only), the clusters file to update (default
+    `archive/clusters.csv`)
+
+  - `-q|--quiet`: `weather` and `loads` do not report progress per county
+
+  - `--rebuild`: `fix` rebuilds a file from its sources (NSRDB, `loads`)
+    when no good copy is archived
+
+  - `-r|--refresh`: rebuild files that already exist (`import`: copy every
+    selected file, not only the missing ones)
+
+  - `--remove`: `fix` deletes the files it could not repair
 
   - `-s|--state ST`: state abbreviation, a comma-separated list such as
     `CA,NV`, or an alphabetical range of the states in scope such as
@@ -110,6 +135,8 @@ Optional arguments
   - `--version`: show the package version and exit
 
   - `-w|--warning`: enable warning messages from python
+
+  - `--write FILE`: `states` writes the county index CSV to `FILE`
 
   - `-y|--year YEAR`: data year, a comma-separated list, or an inclusive
     range, e.g., `2018-2020,2024` (repeatable; default 2018 through last

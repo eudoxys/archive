@@ -142,6 +142,9 @@ archive get PACKAGE/PATH [-B BUCKET] [-o FILE]
 Reads need no credentials; push, upload, import and update need AWS
 credentials allowed to write the bucket (decision 20, `archive/README.md`).
 
+`archive --help` lists every command with all its arguments and options;
+`archive COMMAND --help` lists those of one command.
+
 Every command accepts `-v|--verbose`, which prints one progress line per
 step on standard error (folder listed, file read, built, uploaded), `-d|--debug`, which shows the traceback of an exception (otherwise
 only its message is printed, `ERROR [archive]: MESSAGE`, with exit code 1),
