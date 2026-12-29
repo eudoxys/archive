@@ -5,7 +5,7 @@ contract of `DESIGN.md` decision 4 for its name:
 
 | file | contract |
 |---|---|
-| `archive/weather/ST/COUNTY/W_YYYY.csv.gz` | weather columns, one UTC row per hour of `YYYY` |
+| `archive/weather/ST/COUNTY/W_YYYY.csv.gz` | `WEATHER_COLUMNS`, one UTC row per hour of `YYYY` |
 | `archive/loads/ST/COUNTY/{R,C,T_elec_1h_sectors,T_elec_1h_training}.csv.gz` | `elec_total_MW` with no missing value (R and C may have every value missing: no buildings of the sector), one UTC row per hour of 2018 |
 | `archive/loads/ST/COUNTY/Estimate_YYYY.csv.gz` | only `elec_total_MW`, no missing value, one UTC row per hour of `YYYY` |
 | `archive/loads/ST/COUNTY/Estimate_YYYY-ZZZZ.csv.gz` | `elec_total_MW`, one UTC row per hour of `YYYY` through `ZZZZ` |
@@ -26,7 +26,7 @@ import pandas as pd
 from archive import regions
 from archive._checks import hours, hours_problem, missing_values, no_buildings
 
-WEATHER_COLUMNS = ["temperature_degF","humidity_pc","global_Wpms","direct_Wpms","diffuse_Wpms"]
+WEATHER_COLUMNS = ["temperature_degF","humidity_pc","global_Wpms","direct_Wpms","diffuse_Wpms","wind_mps"]
 """Columns of a weather file after the `timestamp` index"""
 
 ENDUSE = "elec_total_MW"

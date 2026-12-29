@@ -89,6 +89,7 @@ data = pd.read_csv(url, index_col=0, parse_dates=[0])
 | `global_Wpms` | W/m² | global horizontal irradiance (GHI) |
 | `direct_Wpms` | W/m² | direct normal irradiance (DNI) |
 | `diffuse_Wpms` | W/m² | diffuse horizontal irradiance (DHI) |
+| `wind_mps` | m/s | wind speed 10 m above ground |
 
 Source: NSRDB GOES aggregated (version 4) through the NSRDB API, read at the
 grid cells of each county and averaged over the county by the Eudoxys

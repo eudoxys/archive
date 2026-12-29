@@ -315,7 +315,12 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
         downloaded from the source: those missing from the bucket, or all
         of them with `refresh`; 0 with `dry_run`), `missing` (files not in
         the bucket), and `uploaded` (files new or changed in the bucket)
+
+    Weather files that break their contract, such as those made before wind
+    speed was added (`DESIGN.md` decision 4b), are reported in a warning and
+    not uploaded.
     """
+    from archive._validate.contracts import check # pylint: disable=import-outside-toplevel
     bucket = bucket or Bucket()
     source = source or Repo(*SOURCE[:2])
     folder = SOURCE[2]
@@ -336,8 +341,14 @@ def copy( # pylint: disable=too-many-arguments,too-many-locals
                 if data is None:
                     raise RuntimeError(f"{source.owner}/{source.name} lists {src} but it could not be read "
                         "(it may have been removed since the listing; run the import again)")
+                copied += 1
+                if path.startswith(f"{ROOT}/weather/"):
+                    try:
+                        check(path,data)
+                    except ValueError as err: # e.g., made before wind speed was added (decision 4b)
+                        _logger.warning(f"not importing {err}")
+                        continue
                 contents[path] = data
-            copied = len(contents)
             uploaded = len(bucket.push(contents,f"Import {group} from {source.owner}/{source.name}"))
         rows.append([group,len(paths),copied,len(missing),uploaded])
         _logger.info(f"{group}: {len(paths)} files, {len(missing)} missing, {copied} copied, {uploaded} uploaded")

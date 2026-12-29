@@ -81,7 +81,7 @@ def test_push(bucket,tmp_path): # pylint: disable=redefined-outer-name
 
 def test_copy(github,bucket): # pylint: disable=redefined-outer-name
     """Selected eudoxys/wecc files are imported; others are not"""
-    weather_file = _gz("x")
+    weather_file = _weather_gz(2020)
     github.repo("eudoxys","wecc").seed({
         "wecc/weather/NV/Clark/W_2020.csv.gz":weather_file,
         "wecc/weather/NV/Clark/W.csv.gz":b"multi-year",
@@ -113,6 +113,20 @@ def test_copy(github,bucket): # pylint: disable=redefined-outer-name
     assert remote.copy(states=["NV"]).copied.sum() == 0, "a second import copies nothing"
     data = remote.copy(states=["NV"],refresh=True)
     assert data.copied.sum() == 7 and data.uploaded.sum() == 0, "refresh reads all, uploads only changes"
+
+def test_no_wind_speed(github,bucket,cachedir,caplog): # pylint: disable=redefined-outer-name
+    """Weather files without wind speed are neither imported nor uploaded"""
+    index = pd.date_range("2020-01-01","2021-01-01",freq="1h",tz="UTC",inclusive="left",name="timestamp")
+    old = _gz(pd.DataFrame({x:1.0 for x in weather.COLUMNS[:-1]},index=index).to_csv())
+    github.repo("eudoxys","wecc").seed({"wecc/weather/NV/Clark/W_2020.csv.gz":old})
+    data = remote.copy(states=["NV"])
+    assert data.copied.tolist() == [1] and data.uploaded.tolist() == [0]
+    assert "not importing archive/weather/NV/Clark/W_2020.csv.gz has columns" in caplog.text
+    (cachedir/"weather"/"1"/"NV"/"Clark"/"W_2020.csv.gz").write_bytes(old)
+    data = remote.upload(states=["NV"],folder=str(cachedir))
+    assert data.invalid.tolist() == [1] and data.uploaded.tolist() == [0]
+    assert "wind_mps" in data.errors[0][0]
+    assert not [x for x in bucket.files() if x.startswith("archive/weather/")]
 
 def test_update(bucket,stub_weather): # pylint: disable=redefined-outer-name
     """Missing weather files are built and pushed; existing ones are not rebuilt"""

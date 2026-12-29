@@ -117,3 +117,9 @@ def test_damaged_gzip(tmp_path,capsys):
     err = capsys.readouterr().err
     assert "W_2020.csv.gz is a damaged gzip file (CRC check failed" in err
     assert "W_2021.csv.gz is a damaged gzip file" in err
+
+def test_wind_speed():
+    """A weather file without wind speed breaks its contract"""
+    frame = pd.DataFrame({x:1.0 for x in contracts.WEATHER_COLUMNS[:-1]},index=contracts.hours(2020))
+    with pytest.raises(ValueError,match="expected .*wind_mps"):
+        contracts.check("archive/weather/RI/Kent/W_2020.csv.gz",_gz(frame))

@@ -140,7 +140,7 @@ year `YYYY`, the archive is expected to hold, once updated:
   1. **Weather.** `archive/weather/ST/COUNTY/W_YYYY.csv.gz` for every
      maintained year (2018 through the last year NSRDB has published), with
      the columns `temperature_degF`, `humidity_pc`, `global_Wpms`,
-     `direct_Wpms`, `diffuse_Wpms`.
+     `direct_Wpms`, `diffuse_Wpms`, `wind_mps`.
 
   2. **Reference loads.** `R.csv.gz`, `C.csv.gz` and
      `T_elec_1h_sectors.csv.gz` in `archive/loads/ST/COUNTY/`: the 2018
@@ -160,7 +160,8 @@ year `YYYY`, the archive is expected to hold, once updated:
      and the bucket keeps earlier versions of replaced files for 90 days.
 
   6. **Compatibility.** Files that also exist in `eudoxys/wecc` have the
-     same names and contents there and here.
+     same names and contents there and here, except that weather files
+     built here also have wind speed.
 
 The archive is read anonymously and written with AWS credentials (see
 `archive.storage`). `eudoxys/wecc` is read through the GitHub REST API (see
@@ -180,6 +181,10 @@ What is not promised
   - The raw ResStock and ComStock building type files that `eudoxys/wecc`
     holds are not archived.
 
+  - The weather files of `eudoxys/wecc` made before wind speed was added
+    have no `wind_mps` column, so they are not imported; build those counties
+    with `archive update -k weather`.
+
   - A year NSRDB has not published yet cannot be built.
 
   - The archived data are not part of a `pip install` of the package.
@@ -193,6 +198,8 @@ Data
 
   - `global_Wpms`, `direct_Wpms`, `diffuse_Wpms`: global horizontal, direct
     normal, and diffuse horizontal irradiance, W/m²
+
+  - `wind_mps`: wind speed 10 m above ground, m/s
 
   - `elec_total_MW`: total electric load, MW (positive is consumption)
 

@@ -143,3 +143,32 @@ def test_only(setup):
     assert sorted(result.index) == ["Kent","Newport"] and (result.status == "added").all()
     with pytest.raises(ValueError,match="Nowhere not counties of RI"):
         weather.update("RI",2020,only=["Nowhere"])
+
+def test_package_columns():
+    """The contract has the columns of the installed `weather` package"""
+    import inspect # pylint: disable=import-outside-toplevel
+    from archive._validate import contracts # pylint: disable=import-outside-toplevel
+    source = inspect.getsource(weather._weather.Weather) # pylint: disable=protected-access
+    assert all(f'"{x}"' in source for x in weather.COLUMNS)
+    assert weather.COLUMNS == contracts.WEATHER_COLUMNS
+
+def test_no_wind_speed(setup,monkeypatch):
+    """Data without wind speed from an older archived file is downloaded again"""
+    calls = []
+    def old(state,county,year,refresh=False):
+        calls.append((county,refresh))
+        data = _synthetic(state,county,year)
+        return data if refresh else data[weather.COLUMNS[:-1]]
+    monkeypatch.setattr(weather._weather,"Weather",old) # pylint: disable=protected-access
+    result = weather.update("RI",YEAR,only=["Kent"])
+    assert calls == [("Kent",False),("Kent",True)]
+    assert result.loc["Kent","message"].startswith("W_2020.csv.gz from NSRDB added in ")
+    data = pd.read_csv(weather.pathname("RI","Kent",YEAR),index_col=0)
+    assert list(data.columns) == weather.COLUMNS
+
+def test_old_weather_package(setup,monkeypatch):
+    """A `weather` package without wind speed fails with advice"""
+    monkeypatch.setattr(weather._weather,"Weather", # pylint: disable=protected-access
+        lambda *args,**kwargs:_synthetic(*args)[weather.COLUMNS[:-1]])
+    result = weather.update("RI",YEAR,only=["Kent"])
+    assert result.loc["Kent","status"] == "failed" and "--force-reinstall" in result.loc["Kent","message"]
