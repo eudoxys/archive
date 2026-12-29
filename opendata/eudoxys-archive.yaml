@@ -3,8 +3,8 @@ Description: |
   Hourly weather and electric load data for every county of the contiguous
   United States (3,108 counties in 48 states and the District of Columbia),
   in the Western (WECC), Eastern and Texas (ERCOT) interconnections. Weather
-  files hold hourly temperature, humidity and solar irradiance of each county
-  for each year from 2018 to the last complete year, aggregated from the NREL
+  files hold hourly temperature, humidity, solar irradiance and wind speed of
+  each county for each year from 2018 to the last complete year, aggregated from the NREL
   National Solar Radiation Database (NSRDB). Load files hold the 2018 hourly
   residential and commercial load of each county by end use (from NREL
   ResStock and ComStock), the 2018 load of each sector, and hourly total load

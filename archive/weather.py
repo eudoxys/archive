@@ -39,13 +39,14 @@ every county in that state the file
 exists in the local folder, where `COUNTY` is the `fips` county name with
 spaces replaced by underscores. All counties of the state are covered,
 whatever their interconnection (`DESIGN.md` decision 2). The files are the
-same as those of `eudoxys/wecc` (decision 4).
+same as those of `eudoxys/wecc` (decision 4), plus the wind speed column
+(decision 4b).
 
 Each file is expected to satisfy:
 
   1. **Columns.** `timestamp` (index), `temperature_degF`, `humidity_pc`,
-     `global_Wpms`, `direct_Wpms`, `diffuse_Wpms`, as produced by
-     `weather.Weather(state,county,year)`.
+     `global_Wpms`, `direct_Wpms`, `diffuse_Wpms`, `wind_mps`, as produced
+     by `weather.Weather(state,county,year)`.
 
   2. **Shape.** One row per hour of the year, hour-beginning, in UTC
      (8760 rows, or 8784 in a leap year).
@@ -96,6 +97,11 @@ Caveats
   - Downloads go through the `weather` package, which also keeps its own
     cached copy of each county-year in the `cache` package folder.
 
+  - The `weather` package can return data without wind speed, from a file
+    that an archive has held since before `wind_mps` was added. `update()`
+    then downloads the county again from NSRDB. Local files that already
+    exist are not checked; use `--refresh` to rebuild them.
+
   - NSRDB downloads take several seconds per county and are rate limited by
     NLR; a large state (TX) takes a long time.
 
@@ -139,7 +145,7 @@ working copy)"""
 FIRST_YEAR = 1998
 """First year of the NSRDB GOES aggregated v4 record"""
 
-COLUMNS = ["temperature_degF","humidity_pc","global_Wpms","direct_Wpms","diffuse_Wpms"]
+COLUMNS = ["temperature_degF","humidity_pc","global_Wpms","direct_Wpms","diffuse_Wpms","wind_mps"]
 """Columns of every weather file (after the `timestamp` index)"""
 
 STATUS = ["added","refreshed","unchanged","failed"]
@@ -219,7 +225,9 @@ def _check_credentials():
 def _check_data(data:pd.DataFrame,year:int):
     """@private Raise `ValueError` if the data does not satisfy the file contract"""
     if list(data.columns) != COLUMNS:
-        raise ValueError(f"weather data has columns {list(data.columns)}, expected {COLUMNS}")
+        raise ValueError(f"weather data has columns {list(data.columns)}, expected {COLUMNS}"
+            + (" (the installed `weather` package is too old; reinstall it with `pip install --force-reinstall "
+                "--no-deps git+https://github.com/eudoxys/weather`)" if "wind_mps" not in data.columns else ""))
     problem = hours_problem(data.index,year)
     if problem:
         raise ValueError(f"weather data for {year}: {problem}")
@@ -299,6 +307,10 @@ def update(
         try:
             source = "the weather cache" if not refresh and _cached(state,county,year) else "NSRDB"
             data = _weather.Weather(state,county,year,refresh=refresh)
+            if not refresh and list(data.columns) == COLUMNS[:-1]: # archived before wind speed was added
+                _logger.info(f"{state} {county} {year} was read from an older file without wind speed, downloading it from NSRDB")
+                source = "NSRDB"
+                data = _weather.Weather(state,county,year,refresh=True)
             _check_data(data,year)
             _write(pd.DataFrame(data),path)
             status = "refreshed" if existed else "added"
