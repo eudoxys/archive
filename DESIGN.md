@@ -177,7 +177,8 @@ WECC state. `remote.status(...)` returns one row per required file:
    the required files of each county and year (decision 4, 11).
 2. **Build.** For missing (or, with `--refresh`, all) files, run
    `weather.update` or `loads.update` into a local work folder (default
-   `archive/` of the working copy, ignored when not a clone).
+   `archive/` of the working copy, ignored when not a clone). The report
+   gives the number of these files as `to_build`, also with `--dry-run`.
 3. **Check.** Each file passes its contract check before it is written.
 4. **Upload.** As soon as a county is built, put its new or changed files
    into the bucket (so an interrupted update keeps every finished county),

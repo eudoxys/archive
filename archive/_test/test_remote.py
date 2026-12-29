@@ -131,7 +131,7 @@ def test_no_wind_speed(github,bucket,cachedir,caplog): # pylint: disable=redefin
 def test_update(bucket,stub_weather): # pylint: disable=redefined-outer-name
     """Missing weather files are built and pushed; existing ones are not rebuilt"""
     data = remote.update(states=["RI"],years=[YEAR],dry_run=True)
-    assert data.missing.tolist() == [5] and not stub_weather
+    assert data.missing.tolist() == [5] and data.to_build.tolist() == [5] and not stub_weather
     bucket.seed({"archive/weather/RI/Kent/W_2020.csv.gz":b"x"})
     data = remote.update(states=["RI"],years=[YEAR])
     assert data.missing.tolist() == [4] and data.built.tolist() == [4] and data.uploaded.tolist() == [4]
@@ -142,6 +142,21 @@ def test_update(bucket,stub_weather): # pylint: disable=redefined-outer-name
     assert len([x for x in files if x.startswith("archive/weather/RI/")]) == 5
     data = remote.update(states=["RI"],years=[YEAR])
     assert data.missing.tolist() == [0] and data.uploaded.tolist() == [0]
+    assert data.to_build.tolist() == [0]
+
+def test_update_refresh(bucket,stub_weather): # pylint: disable=redefined-outer-name
+    """`refresh` rebuilds existing files too, and a dry run reports them"""
+    path = "archive/weather/RI/Kent/W_2020.csv.gz"
+    bucket.seed({path:b"x"})
+    data = remote.update(states=["RI"],years=[YEAR],dry_run=True)
+    assert data.missing.tolist() == [4] and data.to_build.tolist() == [4]
+    data = remote.update(states=["RI"],years=[YEAR],refresh=True,dry_run=True)
+    assert data.missing.tolist() == [4] and data.to_build.tolist() == [5]
+    assert data.built.tolist() == [0] and data.uploaded.tolist() == [0]
+    assert not stub_weather and bucket.files() == {path:b"x"}, "a dry run builds and uploads nothing"
+    data = remote.update(states=["RI"],years=[YEAR],refresh=True)
+    assert data.to_build.tolist() == [5] and data.built.tolist() == [5] and data.uploaded.tolist() == [5]
+    assert bucket.files()[path] != b"x", "refresh replaces existing files"
 
 def test_checksum(tmp_path):
     """Local checksums are the MD5 that S3 gives as the ETag"""

@@ -62,7 +62,9 @@ Positional arguments
       `--refresh` all of them (see `archive.remote.copy`)
 
     - `update`: for each selected state, find the missing files, build
-      them, and upload them (see `archive.remote.update`)
+      them, and upload them (see `archive.remote.update`); with
+      `--refresh`, build and upload every required file. `--dry-run` only
+      reports the numbers of files `missing` and `to_build`
 
     - `get`: download one archived file from the bucket (anonymous)
 
