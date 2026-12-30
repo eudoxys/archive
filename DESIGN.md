@@ -103,7 +103,7 @@ archive/
   cli.py            main(): archive COMMAND ...
   regions.py        interconnections(), states(ic), counties(st), county index
   github.py         GitHub REST client: Repo(owner,name,token).get/exists/list_files/push (eudoxys/wecc reads)
-  storage.py        S3 bucket client: Bucket(name,region).get/exists/list_files/push (decision 20)
+  storage.py        S3 bucket client: Bucket(name,region).get/exists/list_files/list_folders/push (decision 20)
   weather.py        update(state,year,...): county weather files (weather package)
   loads.py          update(state,year,...): county load files (loads package)
   remote.py         status(), push(), upload() and fix() (cache), copy() (import), update()
@@ -112,6 +112,7 @@ archive/
   clusters_harmonics.csv  medoid -> [yearly,weekly,daily] harmonics
   README.md         bucket setup and operation (Open Data application, policies, credentials)
   _test/            fast tests (synthetic data, fake GitHub API, moto S3)
+  _review/          marimo notebook to look at archived files (review.py)
   _validate/        contract checks used by CI, EIA-930 validation
   # planned
   estimate.py       EIA 861M-anchored county estimate (decision 17)

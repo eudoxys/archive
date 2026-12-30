@@ -95,6 +95,15 @@ damaged cache files (archive, wecc, rebuilt, removed, unrepaired), importing sel
 
 	pytest archive/_test/test_remote.py
 
+test_review.py
+--------------
+
+The notebook `archive/_review/review.py`: lists of states, counties and
+files, time index detection, the column dropdown, and messages for files
+that cannot be read or plotted (skipped without `marimo` and `plotly`):
+
+	pytest archive/_test/test_review.py
+
 test_validate.py
 ----------------
 

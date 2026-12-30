@@ -11,8 +11,8 @@ of `archive/weather/NV/Clark/W_2020.csv.gz` is
 Access
 ------
 
-  - Reads (`Bucket.get()`, `Bucket.exists()`, `Bucket.list_files()`) are
-    anonymous: no AWS account or credentials are needed, and AWS pays for
+  - Reads (`Bucket.get()`, `Bucket.exists()`, `Bucket.list_files()`,
+    `Bucket.list_folders()`) are anonymous: no AWS account or credentials are needed, and AWS pays for
     the downloads under the sponsorship.
 
   - Writes (`Bucket.push()`) need AWS credentials allowed to put objects
@@ -284,6 +284,33 @@ class Bucket:
             raise self._error(err,"listing",folder) from err
         _logger.info(f"listed s3://{self.name}/{prefix}: {len(result)} files")
         return result
+
+    def list_folders(self,folder:str) -> list[str]:
+        """List the folders directly in a folder
+
+        Arguments
+        ---------
+
+          - `folder`: repository folder, e.g., `archive/weather`
+
+        Returns
+        -------
+
+          - `list[str]`: sorted names of the folders in `folder` that hold at
+            least one file at any depth, e.g., `["AZ","CA"]`
+        """
+        # pylint: disable=import-outside-toplevel
+        from botocore.exceptions import ClientError, BotoCoreError
+        prefix = key(folder)
+        prefix = prefix + "/" if prefix else ""
+        result = []
+        try:
+            for page in self._read().get_paginator("list_objects_v2").paginate(Bucket=self.name,
+                    Prefix=prefix,Delimiter="/"):
+                result.extend(x["Prefix"][len(prefix):-1] for x in page.get("CommonPrefixes",[]))
+        except (ClientError,BotoCoreError) as err:
+            raise self._error(err,"listing",folder) from err
+        return sorted(result)
 
     def push(self,files:dict[str,bytes],message:str|None=None) -> list[str]:
         """Upload new or changed files, never deleting any
