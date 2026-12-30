@@ -32,6 +32,8 @@ def test_read(bucket): # pylint: disable=redefined-outer-name
     assert found == {"archive/weather/NV/Clark/W_2020.csv.gz":storage.ObjectInfo(md5(b"abc"),3)}
     assert list(store.list_files("archive/loads",recursive=False)) == ["archive/loads/industry.csv.gz"]
     assert len(store.list_files("archive/loads")) == 2
+    assert store.list_folders("archive") == ["loads","weather"]
+    assert store.list_folders("archive/loads") == ["NV"] and store.list_folders("archive/loads/RI") == []
 
 def test_push(bucket): # pylint: disable=redefined-outer-name
     """Only new or changed files are uploaded; nothing is deleted"""

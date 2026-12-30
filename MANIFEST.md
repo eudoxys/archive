@@ -27,6 +27,7 @@ Update this file in the same PR that adds, moves, or deletes a file.
 - Change a file contract: `archive/_validate/contracts.py`, `archive/weather.py` or `archive/loads.py`, `DESIGN.md` decision 4, `archive/__init__.py` Description
 - Change bucket access: `archive/storage.py`, tested by `archive/_test/test_storage.py` with moto (`bucket` fixture in `archive/_test/conftest.py`); setup in `archive/README.md`
 - Change GitHub access (reads of `eudoxys/wecc`): `archive/github.py`, tested by `archive/_test/test_github.py` with the fake API in `archive/_test/conftest.py`
+- Look at the contents of archived files: `marimo run archive/_review/review.py` (`archive/_review/README.md`)
 - Add a CLI option: `archive/cli.py`, `archive/__init__.py` Syntax section
 - AWS Open Data onboarding (registry entry, documentation, tutorial, terms, account): `opendata/README.md`
 - Release: `pyproject.toml` version; see the eudoxys-package skill checklist
@@ -72,6 +73,13 @@ Update this file in the same PR that adds, moves, or deletes a file.
 | `archive/_validate/__init__.py` | validation package docs | |
 | `archive/_validate/contracts.py` | file contracts (`DESIGN.md` decision 4) | tested by `_test/test_validate.py` |
 | `archive/_validate/validate_files.py` | checks archived files in the bucket, or local files | run by `validate-data.yaml`, `update-archive.yaml`; tested by `_test/test_validate.py` |
+
+## Review
+
+| Path | Purpose | Notes |
+|---|---|---|
+| `archive/_review/README.md` | how to run the review notebook | |
+| `archive/_review/review.py` | table and time-series plot of one archived file, by state, county and file | `marimo run`; reads the bucket anonymously; tested by `_test/test_review.py` |
 
 ## Data
 

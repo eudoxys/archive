@@ -121,6 +121,13 @@ complete year. Seed the WECC states from `eudoxys/wecc` with
 
     archive import
 
+## Review the data
+
+Look at the contents of an archived file as a table and as a time-series
+plot (see [`archive/_review/README.md`](archive/_review/README.md)):
+
+    marimo run archive/_review/review.py
+
 # Examples
 
 ## Command line
